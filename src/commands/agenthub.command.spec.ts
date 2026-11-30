@@ -5,7 +5,12 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import * as helper from '../helper';
-import { checkAgentHubUpdate, ensureAgentHubInstalled, getAgentHubVersion } from './agenthub-helper';
+import {
+  checkAgentHubUpdate,
+  ensureAgentHubDatabaseDriver,
+  ensureAgentHubInstalled,
+  getAgentHubVersion,
+} from './agenthub-helper';
 import {
   assembleAgentHubEnv,
   parseAgentHubLogLevel,
@@ -18,7 +23,12 @@ import {
 import { registerStartCommand } from './start.command';
 
 jest.mock('child_process', () => ({ spawn: jest.fn(), spawnSync: jest.fn() }));
-jest.mock('./agenthub-helper', () => ({ checkAgentHubUpdate: jest.fn(), ensureAgentHubInstalled: jest.fn(), getAgentHubVersion: jest.fn() }));
+jest.mock('./agenthub-helper', () => ({
+  checkAgentHubUpdate: jest.fn(),
+  ensureAgentHubDatabaseDriver: jest.fn(),
+  ensureAgentHubInstalled: jest.fn(),
+  getAgentHubVersion: jest.fn(),
+}));
 
 describe('AgentHub startup', () => {
   const originalEnv = process.env;
@@ -113,6 +123,16 @@ describe('AgentHub startup', () => {
       AGENT_HUB_LOG_LEVEL: 'DEBUG',
       SOLIDX_API_BASE_URL: 'http://localhost:3000',
     });
+  });
+
+  it('installs the SQL Server driver extra after the runtime is available', async () => {
+    process.env.DATABASE_URL = 'mssql+pyodbc://user:pw@localhost/app';
+    process.env.BASE_URL = 'http://localhost:3000';
+    await resolveAgentHubLaunchConfig(project, { port: '9001', local: true });
+    expect(ensureAgentHubDatabaseDriver).toHaveBeenCalledWith(
+      '/local/.venv/bin/agenthub-runtime',
+      process.env.DATABASE_URL,
+    );
   });
 
   it.each([

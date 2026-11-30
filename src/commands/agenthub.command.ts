@@ -6,7 +6,12 @@ import path from 'path';
 import { config as loadDotenv, parse as parseDotenv } from 'dotenv';
 import { validateProjectRoot } from '../helper';
 import { AgentCommandExit } from './agent-helper';
-import { checkAgentHubUpdate, ensureAgentHubInstalled, getAgentHubVersion } from './agenthub-helper';
+import {
+  checkAgentHubUpdate,
+  ensureAgentHubDatabaseDriver,
+  ensureAgentHubInstalled,
+  getAgentHubVersion,
+} from './agenthub-helper';
 import { buildBridgedEnv } from './mcp-launch';
 
 export const AGENT_HUB_DEFAULT_PORT = '9001';
@@ -121,6 +126,7 @@ export async function resolveAgentHubLaunchConfig(
   const env = assembleAgentHubEnv(projectRoot, options);
   await checkAgentHubUpdate({ isLocal: Boolean(options.local) });
   const command = ensureAgentHubInstalled(options);
+  ensureAgentHubDatabaseDriver(command, env.DATABASE_URL);
   return { command, env, port: options.port, logLevel: options.logLevel };
 }
 

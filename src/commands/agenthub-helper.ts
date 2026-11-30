@@ -22,6 +22,61 @@ function venvPaths(venvDir: string) {
   };
 }
 
+function pythonNextToRuntime(command: string): string {
+  return path.join(path.dirname(command), process.platform === 'win32' ? 'python.exe' : 'python');
+}
+
+export type AgentHubDbDriver = 'pyodbc' | 'pymysql';
+
+/** SQLAlchemy extra required by the DATABASE_URL scheme solidctl writes for MSSQL/MySQL. */
+export function agentHubDatabaseDriver(databaseUrl?: string): AgentHubDbDriver | null {
+  if (!databaseUrl) return null;
+  const colon = databaseUrl.indexOf(':');
+  const scheme = (colon === -1 ? databaseUrl : databaseUrl.slice(0, colon)).toLowerCase();
+  if (scheme.startsWith('mssql') || scheme.includes('pyodbc')) return 'pyodbc';
+  if (scheme.startsWith('mysql') || scheme.includes('pymysql')) return 'pymysql';
+  return null;
+}
+
+function canImport(python: string, moduleName: string): boolean {
+  return spawnSync(python, ['-c', `import ${moduleName}`], { stdio: 'pipe' }).status === 0;
+}
+
+function pipInstall(python: string, pkg: string): boolean {
+  const uv = findUv();
+  if (uv) {
+    const result = spawnSync(uv, ['pip', 'install', pkg, '--python', python], { stdio: 'inherit' });
+    if (result.status === 0) return true;
+    console.warn('uv install failed; falling back to python -m pip.');
+  }
+  return spawnSync(python, ['-m', 'pip', 'install', pkg], { stdio: 'inherit' }).status === 0;
+}
+
+/**
+ * AgentHub's published runtime does not bundle DB drivers. SQL Server projects
+ * use mssql+pyodbc:// and MySQL uses mysql+pymysql://, so install the matching
+ * extra into the same venv the first time the hub starts against that URL.
+ */
+export function ensureAgentHubDatabaseDriver(command: string, databaseUrl?: string): void {
+  const driver = agentHubDatabaseDriver(databaseUrl);
+  if (!driver) return;
+  const python = pythonNextToRuntime(command);
+  if (!fs.existsSync(python)) {
+    throw new Error(
+      `Cannot install ${driver} for this project's database: Python was not found at ${python}.`,
+    );
+  }
+  if (canImport(python, driver)) return;
+
+  console.log(`Installing ${driver} into the AgentHub runtime (required for this project's database)...`);
+  if (!pipInstall(python, driver) || !canImport(python, driver)) {
+    const hint = driver === 'pyodbc'
+      ? ` SQL Server also needs the Microsoft ODBC Driver 18 (and unixodbc-dev on Linux). Then run: ${python} -m pip install pyodbc`
+      : ` Then run: ${python} -m pip install ${driver}`;
+    throw new Error(`Failed to install ${driver} into the AgentHub runtime.${hint}`);
+  }
+}
+
 function findRuntimeBinary(): string | null {
   const managed = venvPaths(MANAGED_VENV).command;
   if (fs.existsSync(managed)) return managed;
@@ -39,7 +94,7 @@ function findRuntimeBinary(): string | null {
 
 export function getAgentHubVersion(command = findRuntimeBinary() || ''): string {
   if (!command) return 'not installed';
-  const python = path.join(path.dirname(command), process.platform === 'win32' ? 'python.exe' : 'python');
+  const python = pythonNextToRuntime(command);
   if (!fs.existsSync(python)) return 'unknown';
   const result = spawnSync(python, [
     '-c', `import importlib.metadata; print(importlib.metadata.version('${RUNTIME_PACKAGE}'))`,

@@ -5,7 +5,12 @@ import path from 'path';
 import inquirer from 'inquirer';
 import { AgentCommandExit, ensureVenv, findPython, findUv, getSolidctlAgentTrack } from './agent-helper';
 import { isInteractiveSession } from '../utils/interactive';
-import { checkAgentHubUpdate, ensureAgentHubInstalled } from './agenthub-helper';
+import {
+  agentHubDatabaseDriver,
+  checkAgentHubUpdate,
+  ensureAgentHubDatabaseDriver,
+  ensureAgentHubInstalled,
+} from './agenthub-helper';
 
 jest.mock('child_process', () => ({ spawnSync: jest.fn() }));
 jest.mock('fs', () => ({ existsSync: jest.fn() }));
@@ -168,5 +173,63 @@ describe('AgentHub runtime installation', () => {
       expect(inquirer.prompt).not.toHaveBeenCalled();
       expect(ensureVenv).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('AgentHub database drivers', () => {
+  const command = path.join(managed, binDir, binaryName);
+  const python = path.join(managed, binDir, pythonName);
+  const originalEnv = process.env;
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    process.env = { ...originalEnv };
+    jest.mocked(findUv).mockReturnValue('uv');
+    mockExists.mockReturnValue(true);
+    mockSpawn.mockReturnValue({ status: 0, stdout: Buffer.from(''), stderr: Buffer.from('') } as any);
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    process.env = originalEnv;
+    jest.restoreAllMocks();
+  });
+
+  it('maps SQL Server and MySQL URLs to their SQLAlchemy extras', () => {
+    expect(agentHubDatabaseDriver(
+      'mssql+pyodbc://u:p@localhost/db?driver=ODBC+Driver+18+for+SQL+Server',
+    )).toBe('pyodbc');
+    expect(agentHubDatabaseDriver('mysql+pymysql://u:p@localhost/db')).toBe('pymysql');
+    expect(agentHubDatabaseDriver('postgresql://u:p@localhost/db')).toBeNull();
+    expect(agentHubDatabaseDriver(undefined)).toBeNull();
+  });
+
+  it('does not pip-install anything for PostgreSQL', () => {
+    ensureAgentHubDatabaseDriver(command, 'postgresql://u:p@localhost/db');
+    expect(mockSpawn).not.toHaveBeenCalled();
+  });
+
+  it('skips install when pyodbc is already importable', () => {
+    ensureAgentHubDatabaseDriver(command, 'mssql+pyodbc://u:p@localhost/db');
+    expect(mockSpawn).toHaveBeenCalledTimes(1);
+    expect(mockSpawn).toHaveBeenCalledWith(python, ['-c', 'import pyodbc'], { stdio: 'pipe' });
+  });
+
+  it('installs pyodbc into the AgentHub venv when it is missing', () => {
+    mockSpawn
+      .mockReturnValueOnce({ status: 1 } as any)
+      .mockReturnValueOnce({ status: 0 } as any)
+      .mockReturnValueOnce({ status: 0 } as any);
+    ensureAgentHubDatabaseDriver(command, 'mssql+pyodbc://u:p@localhost/db');
+    expect(mockSpawn).toHaveBeenCalledWith('uv', [
+      'pip', 'install', 'pyodbc', '--python', python,
+    ], { stdio: 'inherit' });
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Installing pyodbc'));
+  });
+
+  it('explains how to recover when pyodbc cannot be installed', () => {
+    mockSpawn.mockReturnValue({ status: 1 } as any);
+    expect(() => ensureAgentHubDatabaseDriver(command, 'mssql+pyodbc://u:p@localhost/db'))
+      .toThrow(/Microsoft ODBC Driver 18/);
   });
 });
