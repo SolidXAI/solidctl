@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.53-beta.3] - 2026-12-08
+
+### Added
+
+- add --headless option to release validation UI tests
+
+### Fixed
+
+- install pyodbc into the AgentHub venv for SQL Server projects
+
 ## [0.1.53-beta.2] - 2026-11-27
 
 ### Added
