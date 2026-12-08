@@ -49,6 +49,7 @@ interface PublishOptions {
   force?: boolean;
   merge?: boolean;
   skipTests?: boolean;
+  headless?: boolean;
   testsOnly?: boolean;
   mainBranch?: string;
   devBranch?: string;
@@ -790,7 +791,7 @@ async function runReleaseValidationTeardown(cwd: string, dryRun: boolean): Promi
   }
 }
 
-async function runLocalReleaseValidation(project: ResolvedReleaseProject, dryRun: boolean): Promise<void> {
+async function runLocalReleaseValidation(project: ResolvedReleaseProject, dryRun: boolean, headless = false): Promise<void> {
   if (!shouldRunLocalReleaseValidation(project)) {
     return;
   }
@@ -853,7 +854,7 @@ async function runLocalReleaseValidation(project: ResolvedReleaseProject, dryRun
       }
 
       for (const item of testHubRuns) {
-        await runTestHubReleaseValidation(consumingProjectRoot, validationTargets, item, dryRun);
+        await runTestHubReleaseValidation(consumingProjectRoot, validationTargets, item, dryRun, headless);
       }
     }
   } finally {
@@ -891,6 +892,7 @@ async function runTestHubReleaseValidation(
   validationTargets: ReleaseValidationTargets,
   item: { includeTags: string; label: string },
   dryRun: boolean,
+  headless = false,
 ): Promise<void> {
   // The application to run is the one in the consuming project's Test Hub metadata. SOLIDX_RELEASE_TEST_HUB_APP overrides it.
   const appName = resolveTestHubApplicationName(
@@ -910,7 +912,7 @@ async function runTestHubReleaseValidation(
   console.log(`Setting ${TEST_DATA_SECRET_KEY} for "${app.name}"`);
   await client.setTestDataSecret(app.id, apiKey);
 
-  const testRunId = await client.startRun(app.id, [item.includeTags]);
+  const testRunId = await client.startRun(app.id, [item.includeTags], headless);
   console.log(`Test Hub run #${testRunId} started. Waiting for it to finish...`);
 
   const timeoutMinutes = releaseTestTimeoutMinutes();
@@ -1088,7 +1090,7 @@ async function runSharedReleaseFlow(versionType: string, options: PublishOptions
     if (options.skipTests) {
       console.log('Skipping release validation tests (--skip-tests).');
     } else {
-      await runLocalReleaseValidation(project, dryRun);
+      await runLocalReleaseValidation(project, dryRun, options.headless === true);
 
       if (options.testsOnly) {
         console.log('Release validation completed successfully (--tests-only). Skipping version bump and publish.');
@@ -1336,6 +1338,7 @@ export function registerReleaseCommand(program: Command) {
     .option('--dry-run', 'Preview changes without executing')
     .option('--force', 'Override branch checks')
     .option('--skip-tests', 'Skip local release validation tests')
+    .option('--headless', 'Run the release validation UI tests with the browser in headless mode (default: headed)')
     .option('--tests-only', 'Run only the local release validation workflow and stop before publishing')
     .option('--no-merge', 'Skip reverse merge to dev after stable release')
     .option('--from <ref>', 'Cut the release branch from <ref> (branch, tag or SHA) instead of HEAD. Stable releases only')
@@ -1372,6 +1375,7 @@ Examples:
     $ solidctl release --force      # Override branch checks
     $ solidctl release --skip-tests # Skip local release validation
     $ solidctl release --tests-only # Run validation workflow only
+    $ solidctl release --headless   # Run release UI tests with the browser headless (default: headed)
     $ solidctl release --no-merge          # Skip main → dev merge after stable release
     $ solidctl release --enhance-changelog # AI-enhanced changelog (requires $SOLIDCTL_AI_CMD to be set)
 
