@@ -140,9 +140,14 @@ export class TestHubClient {
     }
   }
 
-  /** Starts a run of the application with the given tags. Returns the Test Hub run id. */
-  async startRun(applicationId: number, includeTags: string[], headless = false): Promise<number> {
-    const json = await this.request('POST', `/api/test-hub/applications/${applicationId}/run`, { includeTags, headless });
+  /**
+   * Starts a run of the application with the given tags. `viewport` is a Test Hub preset key (e.g. iphone-12-pro);
+   * omitted, Test Hub uses its default desktop window. Returns the Test Hub run id.
+   */
+  async startRun(applicationId: number, includeTags: string[], headless = false, viewport?: string): Promise<number> {
+    const body: Record<string, unknown> = { includeTags, headless };
+    if (viewport) body.viewport = viewport;
+    const json = await this.request('POST', `/api/test-hub/applications/${applicationId}/run`, body);
     const testRunId = Number((json?.testRunId ?? unwrap(json)?.testRunId) as number);
     if (!testRunId) {
       throw new Error('Test Hub did not return a run id for the started run.');

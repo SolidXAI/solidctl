@@ -159,6 +159,17 @@ describe('TestHubClient', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ includeTags: ['ui-all-flows'], headless: true });
   });
 
+  it('sends the viewport preset when asked', async () => {
+    fetchMock.mockResolvedValueOnce(json({ testRunId: 44, status: 'running' }));
+
+    await expect(client().startRun(3, ['ui-mobile-all-flows'], false, 'iphone-12-pro')).resolves.toBe(44);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      includeTags: ['ui-all-flows'],
+      headless: false,
+      viewport: 'iphone-12-pro',
+    });
+  });
+
   it('reads a run from its wrapped response', async () => {
     fetchMock.mockResolvedValueOnce(json({ data: { id: 42, status: 'succeeded', total: 151, passed: 151, failed: 0 } }));
 

@@ -823,12 +823,17 @@ async function runLocalReleaseValidation(project: ResolvedReleaseProject, dryRun
     },
   ];
 
-  const testHubRuns: Array<{ includeTags: string; label: string }> = [];
+  const testHubRuns: Array<{ includeTags: string; label: string; viewport?: string }> = [];
 
   if (project.type === 'solid-core-module') {
     testHubRuns.push({ includeTags: 'api-all-flows', label: 'solid-core-module API release tests' });
   } else if (project.type === 'solid-core-ui') {
-    testHubRuns.push({ includeTags: 'ui-all-flows', label: 'solid-core-ui UI release tests' });
+    testHubRuns.push({ includeTags: 'ui-all-flows', label: 'solid-core-ui UI release tests (desktop)' });
+    testHubRuns.push({
+      includeTags: 'ui-mobile-all-flows',
+      label: 'solid-core-ui UI release tests (mobile viewport)',
+      viewport: RELEASE_TEST_MOBILE_VIEWPORT,
+    });
   }
 
   let consumingProjectProcess: RunningConsumingProject | null = null;
@@ -881,6 +886,8 @@ const releaseTestTimeoutMinutes = (): number => {
 // Short enough for the progress line to move, and one small GET per poll.
 const RELEASE_TEST_POLL_MS = 2_000;
 const RELEASE_TEST_FINAL_STATUSES = ['succeeded', 'failed', 'canceled', 'interrupted'];
+// Test Hub viewport preset for the mobile pass of the UI release tests (see viewport-presets.ts in test-hub).
+const RELEASE_TEST_MOBILE_VIEWPORT = 'iphone-12-pro';
 
 /**
  * Runs the consuming project's Test Hub application for a release and waits for it. Before the run, the test-data
@@ -890,7 +897,7 @@ const RELEASE_TEST_FINAL_STATUSES = ['succeeded', 'failed', 'canceled', 'interru
 async function runTestHubReleaseValidation(
   consumingProjectRoot: string,
   validationTargets: ReleaseValidationTargets,
-  item: { includeTags: string; label: string },
+  item: { includeTags: string; label: string; viewport?: string },
   dryRun: boolean,
   headless = false,
 ): Promise<void> {
@@ -912,7 +919,7 @@ async function runTestHubReleaseValidation(
   console.log(`Setting ${TEST_DATA_SECRET_KEY} for "${app.name}"`);
   await client.setTestDataSecret(app.id, apiKey);
 
-  const testRunId = await client.startRun(app.id, [item.includeTags], headless);
+  const testRunId = await client.startRun(app.id, [item.includeTags], headless, item.viewport);
   console.log(`Test Hub run #${testRunId} started. Waiting for it to finish...`);
 
   const timeoutMinutes = releaseTestTimeoutMinutes();
