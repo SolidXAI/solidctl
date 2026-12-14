@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.53-beta.5] - 2026-12-14
+
+### Other
+
+- UI outdated r3 (#93)
+
 ## [0.1.53-beta.4] - 2026-12-14
 
 ### Other
