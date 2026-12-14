@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.53-beta.4] - 2026-12-14
+
+### Other
+
+- align api-template with core Release A (removals, Node 22.12, overrides)
+- Kotak SBOM remediation release 2 (#92)
+
 ## [0.1.53-beta.3] - 2026-12-08
 
 ### Added
