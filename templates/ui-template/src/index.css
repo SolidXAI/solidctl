@@ -1,6 +1,19 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css";
+@theme inline {
+  --color-background: var(--background, var(--surface-0));
+  --color-border: var(--border, var(--surface-border));
+  --color-card: var(--card, var(--surface-card, var(--surface-0)));
+  --color-foreground: var(--foreground, var(--text-color));
+  --color-muted: var(--muted, var(--surface-500));
+  --color-muted-foreground: var(--muted-foreground, var(--text-color-secondary));
+  --color-primary: var(--primary-color, var(--primary));
+  --breakpoint-sm: 576px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 992px;
+  --breakpoint-xl: 1200px;
+}
 
 html,
 body,
