@@ -1,7 +1,7 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css";
-@theme {
+@theme inline {
   --color-background: var(--background, var(--surface-0));
   --color-border: var(--border, var(--surface-border));
   --color-card: var(--card, var(--surface-card, var(--surface-0)));
