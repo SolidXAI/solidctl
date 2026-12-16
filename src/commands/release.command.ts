@@ -805,11 +805,15 @@ async function runLocalReleaseValidation(project: ResolvedReleaseProject, dryRun
   const commands: Array<{ command: string; failureMessage: string; required?: boolean }> = [
     {
       command: 'solidctl local-upgrade',
-      failureMessage: 'Warning: local-upgrade failed.',
+      failureMessage: 'Release validation local-upgrade failed.',
+      // Required: if the upgrade fails, the consuming project keeps its previously installed packages and the
+      // tests would validate the wrong build and report a false pass.
+      required: true,
     },
     {
       command: 'solidctl build',
-      failureMessage: 'Warning: consuming project build failed.',
+      failureMessage: 'Release validation consuming project build failed.',
+      required: true,
     },
     {
       command: 'solidctl test data --setup',
