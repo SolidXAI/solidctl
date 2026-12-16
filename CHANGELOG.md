@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.53-beta.8] - 2026-12-16
+
+### Fixed
+
+- make local-upgrade and build required in release validation
+
+### Other
+
+- 4c React 19 in ui-template
+- 4b RTK 2 and react-redux 9 in ui-template
+
 ## [0.1.53-beta.7] - 2026-12-16
 
 ### Other
