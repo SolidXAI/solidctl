@@ -1,4 +1,4 @@
-import { useRoutes } from "react-router-dom";
+import { useRoutes } from "react-router";
 import { getSolidRoutes } from "@solidxai/core-ui";
 
 import { solidUiModuleRuntime } from "./solid-ui-modules";

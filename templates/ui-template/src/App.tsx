@@ -1,6 +1,6 @@
 import "@solidxai/core-ui";
 
-import { BrowserRouter } from "react-router-dom";
+import { BrowserRouter } from "react-router";
 import { LayoutProvider, SolidThemeProvider, SolidFaviconProvider, StoreProvider, AppEventListener } from "@solidxai/core-ui";
 
 import { AppRoutes } from "./AppRoutes";
