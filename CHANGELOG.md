@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.53-beta.7] - 2026-12-16
+
+### Other
+
+- 4b RTK 2 and react-redux 9 in ui-template (#97)
+
+## [0.1.53-beta.6] - 2026-12-16
+
+### Other
+
+- UI outdated r5 (#96)
+- UI outdated r4 (#95)
+- UI outdated r4 (#94)
+
 ## [0.1.53-beta.5] - 2026-12-14
 
 ### Other
