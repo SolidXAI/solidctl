@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.53-beta.9] - 2026-12-16
+
+### Other
+
+- 4d react-router 8 in ui-template
+
 ## [0.1.53-beta.8] - 2026-12-16
 
 ### Fixed
