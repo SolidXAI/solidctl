@@ -25,10 +25,14 @@ function exec(cmd: string, cwd?: string, options?: ExecOptions) {
     }
 
     execSync(cmd, { cwd, env, stdio: 'inherit' });
-  } catch (error: any) {
+  } catch (error) {
+    const output = error as {
+      stdout?: string | Buffer;
+      stderr?: string | Buffer;
+    };
     if (quiet) {
-      const stdout = error?.stdout ? String(error.stdout) : '';
-      const stderr = error?.stderr ? String(error.stderr) : '';
+      const stdout = output?.stdout ? String(output.stdout) : '';
+      const stderr = output?.stderr ? String(output.stderr) : '';
       if (stdout) process.stdout.write(stdout);
       if (stderr) process.stderr.write(stderr);
     }
@@ -53,19 +57,17 @@ function execNpm(cmd: string, cwd?: string, showLogs?: boolean) {
 }
 
 function ensureEnv(vars: string[]) {
-  const missing = vars.filter(v => !process.env[v]);
+  const missing = vars.filter((v) => !process.env[v]);
   if (missing.length) {
-    console.error(
-      `❌ Missing required env vars: ${missing.join(', ')}`
-    );
+    console.error(`❌ Missing required env vars: ${missing.join(', ')}`);
     process.exit(1);
   }
 }
 
-function packAndInstall(
+function packLocalPackage(
   packagePath: string,
   installPath: string,
-  showNpmLogs?: boolean
+  showNpmLogs?: boolean,
 ) {
   if (!packagePath || !installPath) {
     throw new Error('packagePath and installPath are required');
@@ -79,15 +81,16 @@ function packAndInstall(
 
   // 1) clean tgz
   fs.readdirSync(absPackagePath)
-    .filter(f => f.endsWith('.tgz'))
-    .forEach(f => fs.unlinkSync(path.join(absPackagePath, f)));
+    .filter((f) => f.endsWith('.tgz'))
+    .forEach((f) => fs.unlinkSync(path.join(absPackagePath, f)));
 
   // 2) npm pack
   execNpm('npm pack', absPackagePath, showNpmLogs);
 
   // 3) find latest tgz
-  const tgz = fs.readdirSync(absPackagePath)
-    .filter(f => f.endsWith('.tgz'))
+  const tgz = fs
+    .readdirSync(absPackagePath)
+    .filter((f) => f.endsWith('.tgz'))
     .sort()
     .pop();
 
@@ -102,15 +105,97 @@ function packAndInstall(
 
   fs.copyFileSync(srcTgz, dstTgz);
 
-  console.log(`▶ Installing ${dstTgz}`);
-  execNpm(`npm i "${dstTgz}"`, absInstallPath, showNpmLogs);
+  return `file:local_packages/${tgz}`;
+}
+
+type LocalPackage = {
+  name: string;
+  source: string;
+  selected: boolean;
+  section: 'dependencies' | 'devDependencies';
+};
+
+type PackageManifest = {
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+};
+
+const dependencySections = [
+  'dependencies',
+  'devDependencies',
+  'optionalDependencies',
+] as const;
+
+function upgradeLocalPackages(
+  installPath: string,
+  packages: LocalPackage[],
+  showNpmLogs: boolean,
+) {
+  const manifestPath = path.join(installPath, 'package.json');
+  const originalManifest = fs.readFileSync(manifestPath, 'utf8');
+  const manifest = JSON.parse(originalManifest) as PackageManifest;
+  const replacements = packages.filter((pkg) => {
+    if (pkg.selected) return true;
+    // A selective upgrade must also repair missing companion tarballs:
+    // npm resolves every dependency, even when only one is being upgraded.
+    return dependencySections.some((section) => {
+      const spec = manifest[section]?.[pkg.name];
+      return (
+        spec?.startsWith('file:') &&
+        !fs.existsSync(path.resolve(installPath, spec.slice(5)))
+      );
+    });
+  });
+
+  // Stage every replacement before changing the manifest or invoking npm install.
+  const tarballs: string[] = [];
+  for (const pkg of replacements) {
+    if (!pkg.selected) {
+      console.log(`▶ Repairing missing local dependency ${pkg.name}`);
+    }
+    const spec = packLocalPackage(pkg.source, installPath, showNpmLogs);
+    tarballs.push(spec);
+    const sections = dependencySections.filter(
+      (section) => manifest[section]?.[pkg.name] !== undefined,
+    );
+    for (const section of sections.length ? sections : [pkg.section]) {
+      manifest[section] ??= {};
+      manifest[section][pkg.name] = spec;
+    }
+  }
+
+  const lockPaths = ['package-lock.json', 'npm-shrinkwrap.json'].map((file) =>
+    path.join(installPath, file),
+  );
+  const locks = lockPaths.map((file) =>
+    fs.existsSync(file) ? fs.readFileSync(file) : null,
+  );
+  try {
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+    console.log(`▶ Installing local dependencies in ${installPath}`);
+    // npm reconciles the lockfile with all the new references in one operation.
+    // Explicit tarball arguments also refresh packages whose version is unchanged.
+    const args = tarballs
+      .map((file) => `'${file.replace(/'/g, "'\\''")}'`)
+      .join(' ');
+    execNpm(`npm install ${args}`, installPath, showNpmLogs);
+  } catch (error) {
+    fs.writeFileSync(manifestPath, originalManifest);
+    lockPaths.forEach((file, index) => {
+      const original = locks[index];
+      if (original) fs.writeFileSync(file, original);
+      else fs.rmSync(file, { force: true });
+    });
+    throw error;
+  }
 }
 
 export function registerLocalUpgradeCommand(program: Command) {
   program
     .command('local-upgrade')
     .description(
-      'Upgrade Solid using locally checked-out Solid core repositories'
+      'Upgrade Solid using locally checked-out Solid core repositories',
     )
     .addHelpText(
       'after',
@@ -119,47 +204,78 @@ Required environment variables:
   SOLID_CORE_MODULE_PATH     Path to Solid core repository
   SOLID_UI_PATH              Path to Solid UI repository
   SOLID_CODE_BUILDER_PATH    Path to Solid code builder repository
-`
-    ).option('--core', 'Upgrade solid-core')
+`,
+    )
+    .option('--core', 'Upgrade solid-core')
     .option('--ui', 'Upgrade solid-ui')
     .option('--code-builder', 'Upgrade solid-code-builder')
     .option('--npm-logs', 'Show npm output')
-    .action((options) => {
-      validateProjectRoot();
-      ensureEnv([
-        'SOLID_CORE_MODULE_PATH',
-        'SOLID_UI_PATH',
-        'SOLID_CODE_BUILDER_PATH',
-      ]);
+    .action(
+      (options: {
+        core?: boolean;
+        ui?: boolean;
+        codeBuilder?: boolean;
+        npmLogs?: boolean;
+      }) => {
+        validateProjectRoot();
+        ensureEnv([
+          'SOLID_CORE_MODULE_PATH',
+          'SOLID_UI_PATH',
+          'SOLID_CODE_BUILDER_PATH',
+        ]);
 
-      const buildCore = options.core;
-      const buildUi = options.ui;
-      const buildCodeBuilder = options.codeBuilder;
-      const showNpmLogs = Boolean(options.npmLogs);
+        const buildCore = options.core;
+        const buildUi = options.ui;
+        const buildCodeBuilder = options.codeBuilder;
+        const showNpmLogs = Boolean(options.npmLogs);
 
-      const nothingSelected = !buildCore && !buildUi && !buildCodeBuilder;
+        const nothingSelected = !buildCore && !buildUi && !buildCodeBuilder;
 
-      const doCore = buildCore || nothingSelected;
-      const doUi = buildUi || nothingSelected;
-      const doCodeBuilder = buildCodeBuilder || nothingSelected;
+        const doCore = buildCore || nothingSelected;
+        const doUi = buildUi || nothingSelected;
+        const doCodeBuilder = buildCodeBuilder || nothingSelected;
 
-      if (doCore) {
-        console.log('\n=== solid-core-module → solid-api ===');
-        packAndInstall(process.env.SOLID_CORE_MODULE_PATH!, './solid-api', showNpmLogs);
-      }
+        if (doCore || doCodeBuilder) {
+          console.log('\n=== Local Solid packages → solid-api ===');
+          upgradeLocalPackages(
+            './solid-api',
+            [
+              {
+                name: '@solidxai/core',
+                source: process.env.SOLID_CORE_MODULE_PATH!,
+                selected: doCore,
+                section: 'dependencies',
+              },
+              {
+                name: '@solidxai/code-builder',
+                source: process.env.SOLID_CODE_BUILDER_PATH!,
+                selected: doCodeBuilder,
+                section: 'devDependencies',
+              },
+            ],
+            showNpmLogs,
+          );
+        }
 
-      if (doUi) {
-        console.log('\n=== solid-ui → solid-ui ===');
-        packAndInstall(process.env.SOLID_UI_PATH!, './solid-ui', showNpmLogs);
-        console.log('\n▶ Syncing UI resources (postinstall)');
-        exec('npm run postinstall', './solid-ui');
-      }
+        if (doUi) {
+          console.log('\n=== solid-ui → solid-ui ===');
+          upgradeLocalPackages(
+            './solid-ui',
+            [
+              {
+                name: '@solidxai/core-ui',
+                source: process.env.SOLID_UI_PATH!,
+                selected: true,
+                section: 'dependencies',
+              },
+            ],
+            showNpmLogs,
+          );
+          console.log('\n▶ Syncing UI resources (postinstall)');
+          exec('npm run postinstall', './solid-ui');
+        }
 
-      if (doCodeBuilder) {
-        console.log('\n=== solid-code-builder → solid-api ===');
-        packAndInstall(process.env.SOLID_CODE_BUILDER_PATH!, './solid-api', showNpmLogs);
-      }
-
-      console.log('\n✅ Local dependency upgrade complete.');
-    });
+        console.log('\n✅ Local dependency upgrade complete.');
+      },
+    );
 }

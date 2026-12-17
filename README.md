@@ -204,6 +204,23 @@ Packages upgraded:
 
 ---
 
+### `local-upgrade`
+
+Installs `@solidxai/core`, `@solidxai/code-builder`, and `@solidxai/core-ui` from local checkouts configured by `SOLID_CORE_MODULE_PATH`, `SOLID_CODE_BUILDER_PATH`, and `SOLID_UI_PATH`.
+
+```bash
+solidctl local-upgrade
+solidctl local-upgrade --core
+solidctl local-upgrade --code-builder
+solidctl local-upgrade --ui
+```
+
+The command packs the selected packages, replaces their existing version or local file references, and installs the staged tarballs together per app. Existing dependency sections are preserved, including code-builder in `devDependencies`. A selective API upgrade also repacks the companion API package if its local file reference is missing. Valid unselected references are preserved.
+
+Manifest and lockfile contents are restored for the affected app if its install fails. Add `--npm-logs` to show npm output.
+
+---
+
 ### `test`
 
 Runs the SolidX metadata-driven test suite defined in your module metadata. Proxies to `solid test` inside `solid-api/`.
