@@ -59,7 +59,6 @@ interface PublishOptions {
   headless?: boolean;
   testsOnly?: boolean;
   testGroup?: string;
-  run?: string;
   mainBranch?: string;
   devBranch?: string;
   enhanceChangelog?: boolean;
