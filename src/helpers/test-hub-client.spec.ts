@@ -159,6 +159,58 @@ describe('TestHubClient', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ includeTags: ['ui-all-flows'], headless: true });
   });
 
+  it('sends the viewport preset when asked', async () => {
+    fetchMock.mockResolvedValueOnce(json({ testRunId: 44, status: 'running' }));
+
+    await expect(client().startRun(3, ['ui-mobile-all-flows'], false, 'iphone-12-pro')).resolves.toBe(44);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      includeTags: ['ui-mobile-all-flows'],
+      headless: false,
+      viewport: 'iphone-12-pro',
+    });
+  });
+
+  it('sends explicit scenario ids when a run is started from groups', async () => {
+    fetchMock.mockResolvedValueOnce(json({ testRunId: 45, status: 'running' }));
+
+    await expect(client().startRun(3, [], false, 'iphone-12-pro', ['login', 'logout'])).resolves.toBe(45);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      includeTags: [],
+      headless: false,
+      viewport: 'iphone-12-pro',
+      scenarioIds: ['login', 'logout'],
+    });
+  });
+
+  it('waits while the scenarios are still loading, then starts the run', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ message: 'Application 3 has no scenarios to run.' }, 400))
+      .mockResolvedValueOnce(json({ message: 'Application 3 has no scenarios to run.' }, 400))
+      .mockResolvedValueOnce(json({ testRunId: 46, status: 'running' }));
+    const sleep = jest.fn(() => Promise.resolve());
+
+    await expect(client().startRunWhenLoaded(3, ['api-all-flows'], false, undefined, undefined, { sleep, intervalMs: 1 })).resolves.toBe(46);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(sleep).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up with the last refusal when the scenarios never load', async () => {
+    fetchMock.mockResolvedValue(json({ message: 'Application 3 has no scenarios to run.' }, 400));
+
+    await expect(
+      client().startRunWhenLoaded(3, ['api-all-flows'], false, undefined, undefined, { sleep: () => Promise.resolve(), timeoutMs: 0 }),
+    ).rejects.toThrow(/has no scenarios to run/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry other refusals', async () => {
+    fetchMock.mockResolvedValueOnce(json({ message: 'Test Hub is busy.' }, 400));
+    const sleep = jest.fn(() => Promise.resolve());
+
+    await expect(client().startRunWhenLoaded(3, ['api-all-flows'], false, undefined, undefined, { sleep })).rejects.toThrow(/busy/);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
   it('reads a run from its wrapped response', async () => {
     fetchMock.mockResolvedValueOnce(json({ data: { id: 42, status: 'succeeded', total: 151, passed: 151, failed: 0 } }));
 

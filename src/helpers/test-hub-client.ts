@@ -140,14 +140,55 @@ export class TestHubClient {
     }
   }
 
-  /** Starts a run of the application with the given tags. Returns the Test Hub run id. */
-  async startRun(applicationId: number, includeTags: string[], headless = false): Promise<number> {
-    const json = await this.request('POST', `/api/test-hub/applications/${applicationId}/run`, { includeTags, headless });
+  /**
+   * Starts a run of the application with the given tags. `viewport` is a Test Hub preset key (e.g. iphone-12-pro);
+   * omitted, Test Hub uses its default desktop window. `scenarioIds`, when given, selects exactly those scenarios and
+   * Test Hub ignores `includeTags`. Returns the Test Hub run id.
+   */
+  async startRun(
+    applicationId: number,
+    includeTags: string[],
+    headless = false,
+    viewport?: string,
+    scenarioIds?: string[],
+  ): Promise<number> {
+    const body: Record<string, unknown> = { includeTags, headless };
+    if (viewport) body.viewport = viewport;
+    if (scenarioIds?.length) body.scenarioIds = scenarioIds;
+    const json = await this.request('POST', `/api/test-hub/applications/${applicationId}/run`, body);
     const testRunId = Number((json?.testRunId ?? unwrap(json)?.testRunId) as number);
     if (!testRunId) {
       throw new Error('Test Hub did not return a run id for the started run.');
     }
     return testRunId;
+  }
+
+  /**
+   * Starts a run, waiting while the application's scenarios are still loading. A fresh database gets its scenarios
+   * from the scenario file when the API boots, a few seconds after it starts listening; a run started before that is
+   * refused with "has no scenarios to run". That refusal is retried until the scenarios arrive or `timeoutMs` passes.
+   * Any other refusal is thrown at once.
+   */
+  async startRunWhenLoaded(
+    applicationId: number,
+    includeTags: string[],
+    headless = false,
+    viewport?: string,
+    scenarioIds?: string[],
+    wait: { timeoutMs?: number; intervalMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+  ): Promise<number> {
+    const timeoutMs = wait.timeoutMs ?? 60_000;
+    const intervalMs = wait.intervalMs ?? 2_000;
+    const pause = wait.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      try {
+        return await this.startRun(applicationId, includeTags, headless, viewport, scenarioIds);
+      } catch (error) {
+        if (!/has no scenarios to run/.test((error as Error).message) || Date.now() >= deadline) throw error;
+        await pause(intervalMs);
+      }
+    }
   }
 
   async getRun(testRunId: number): Promise<TestRunSummary> {

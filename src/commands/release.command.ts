@@ -8,6 +8,13 @@ import path from 'path';
 import { generateAndCommitChangelog } from './release-changelog';
 import { TestRunProgress } from '../helpers/test-run-progress';
 import {
+  findScenarioFile,
+  planTestGroupRuns,
+  readScenarioGroups,
+  TestGroupPlan,
+  TestGroupRunKey,
+} from '../helpers/test-groups';
+import {
   readAdminApiKeyForProject,
   resolveTestHubApplicationName,
   TestHubClient,
@@ -51,6 +58,7 @@ interface PublishOptions {
   skipTests?: boolean;
   headless?: boolean;
   testsOnly?: boolean;
+  testGroup?: string;
   mainBranch?: string;
   devBranch?: string;
   enhanceChangelog?: boolean;
@@ -791,13 +799,20 @@ async function runReleaseValidationTeardown(cwd: string, dryRun: boolean): Promi
   }
 }
 
-async function runLocalReleaseValidation(project: ResolvedReleaseProject, dryRun: boolean, headless = false): Promise<void> {
+async function runLocalReleaseValidation(
+  project: ResolvedReleaseProject,
+  dryRun: boolean,
+  headless = false,
+  testGroups: string[] = [],
+): Promise<void> {
   if (!shouldRunLocalReleaseValidation(project)) {
     return;
   }
 
   const consumingProjectRoot = await resolveReleaseTestConsumingProjectPath();
   const validationTargets = resolveReleaseValidationTargets(consumingProjectRoot);
+  // Planned before anything starts, so a misspelt group name fails the release before it seeds or runs anything.
+  const groupPlan = testGroups.length > 0 ? planReleaseTestGroups(consumingProjectRoot, project, testGroups) : null;
   console.log(`Running local release validation from ${consumingProjectRoot}`);
   console.log(`Validation targets: api=${validationTargets.apiBaseUrl} ui=${validationTargets.uiBaseUrl}`);
   const unregisterSignalHandlers = registerReleaseValidationSignalHandlers();
@@ -825,14 +840,29 @@ async function runLocalReleaseValidation(project: ResolvedReleaseProject, dryRun
       failureMessage: 'Release seed failed.',
       required: true,
     },
+    {
+      // Loads the test data (records, users, roles) into the fresh database. Test Hub also loads it when a run starts,
+      // but that did not happen in some runs, so the release loads it here as it did before.
+      command: 'solidctl test data --load',
+      failureMessage: 'Warning: release test data load failed.',
+    },
   ];
 
-  const testHubRuns: Array<{ includeTags: string; label: string }> = [];
+  const testHubRuns: TestHubRunItem[] = [];
 
-  if (project.type === 'solid-core-module') {
-    testHubRuns.push({ includeTags: 'api-all-flows', label: 'solid-core-module API release tests' });
-  } else if (project.type === 'solid-core-ui') {
-    testHubRuns.push({ includeTags: 'ui-all-flows', label: 'solid-core-ui UI release tests' });
+  if (groupPlan) {
+    // --test-group: one run per viewport the groups cover, each selecting its scenarios by id.
+    for (const run of groupPlan.runs) {
+      testHubRuns.push({
+        includeTags: [],
+        scenarioIds: run.scenarioIds,
+        label: `${RELEASE_TEST_RUN_LABELS[run.runKey]} [groups: ${run.groupNames.join(', ')}]`,
+        viewport: run.runKey === 'Mobile' ? RELEASE_TEST_MOBILE_VIEWPORT : undefined,
+      });
+    }
+  } else {
+    // Without --test-group: every group whose name starts with a run prefix ("Desktop Auth" → Desktop) runs.
+    testHubRuns.push(...defaultReleaseTestRuns(consumingProjectRoot));
   }
 
   let consumingProjectProcess: RunningConsumingProject | null = null;
@@ -857,8 +887,17 @@ async function runLocalReleaseValidation(project: ResolvedReleaseProject, dryRun
         await waitForReleaseValidationServices(consumingProjectProcess, validationTargets);
       }
 
+      // Every run goes ahead even when an earlier one fails, so one bad scenario doesn't hide the rest.
+      const failedRuns: string[] = [];
       for (const item of testHubRuns) {
-        await runTestHubReleaseValidation(consumingProjectRoot, validationTargets, item, dryRun, headless);
+        try {
+          await runTestHubReleaseValidation(consumingProjectRoot, validationTargets, item, dryRun, headless);
+        } catch (error) {
+          failedRuns.push((error as Error).message);
+        }
+      }
+      if (failedRuns.length > 0) {
+        throw new Error(`${failedRuns.length} of ${testHubRuns.length} Test Hub run(s) failed:\n- ${failedRuns.join('\n- ')}`);
       }
     }
   } finally {
@@ -875,6 +914,32 @@ async function runLocalReleaseValidation(project: ResolvedReleaseProject, dryRun
 }
 
 const RELEASE_TEST_HUB_APP_FALLBACK_NAME = 'SolidX Library Management';
+
+/**
+ * The Test Hub runs a --test-group release starts. Groups come from the consuming project's scenario file, not the
+ * database: the seed rebuilds the database for every release, and the file's `flow` puts each group back.
+ */
+function planReleaseTestGroups(
+  consumingProjectRoot: string,
+  project: ResolvedReleaseProject,
+  requested: string[],
+): TestGroupPlan {
+  // A group runs on the prefixes its name starts with; a name without a match is an error.
+  const appName = resolveTestHubApplicationName(
+    consumingProjectRoot,
+    process.env.SOLIDX_RELEASE_TEST_HUB_APP,
+    RELEASE_TEST_HUB_APP_FALLBACK_NAME,
+  );
+  const groups = readScenarioGroups(findScenarioFile(consumingProjectRoot, appName));
+  const plan = planTestGroupRuns(requested, groups, ALL_RUN_KEYS);
+  for (const name of plan.skipped) {
+    console.log(`No "${name}" group in ${appName}; that run is skipped.`);
+  }
+  for (const run of plan.runs) {
+    console.log(`Test group run ${run.runKey}: ${run.groupNames.join(', ')} (${run.scenarioIds.length} scenario(s))`);
+  }
+  return plan;
+}
 // How long to wait for the Test Hub run before cancelling it. Default 30 minutes; override with
 // SOLIDX_RELEASE_TEST_TIMEOUT_MIN. Anything that is not a positive number falls back to the default.
 const RELEASE_TEST_DEFAULT_TIMEOUT_MIN = 30;
@@ -886,6 +951,34 @@ const releaseTestTimeoutMinutes = (): number => {
 const RELEASE_TEST_POLL_MS = 2_000;
 const RELEASE_TEST_FINAL_STATUSES = ['succeeded', 'failed', 'canceled', 'interrupted'];
 
+// Test Hub viewport preset for the mobile pass of the UI release tests (see viewport-presets.ts in test-hub).
+const RELEASE_TEST_MOBILE_VIEWPORT = 'iphone-12-pro';
+
+// The labels of the Test Hub runs a release starts, by the group prefix each run serves.
+const RELEASE_TEST_RUN_LABELS: Record<TestGroupRunKey, string> = {
+  API: 'solid-core-module API release tests',
+  Desktop: 'solid-core-ui UI release tests (desktop)',
+  Mobile: 'solid-core-ui UI release tests (mobile viewport)',
+};
+
+interface TestHubRunItem {
+  /** Tags to select by. Empty when the run is selected by `scenarioIds`. */
+  includeTags: string[];
+  /** Explicit scenario ids (from --test-group). Test Hub ignores `includeTags` when these are given. */
+  scenarioIds?: string[];
+  label: string;
+  viewport?: string;
+}
+
+const ALL_RUN_KEYS: TestGroupRunKey[] = ['API', 'Desktop', 'Mobile'];
+// "--test-group Auth, List" → ['Auth', 'List']
+function parseCsvList(value?: string): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+}
+
 /**
  * Runs the consuming project's Test Hub application for a release and waits for it. Before the run, the test-data
  * secret is set from the admin key and linked to the application, so the seed data loads. The release passes only
@@ -894,7 +987,7 @@ const RELEASE_TEST_FINAL_STATUSES = ['succeeded', 'failed', 'canceled', 'interru
 async function runTestHubReleaseValidation(
   consumingProjectRoot: string,
   validationTargets: ReleaseValidationTargets,
-  item: { includeTags: string; label: string },
+  item: TestHubRunItem,
   dryRun: boolean,
   headless = false,
 ): Promise<void> {
@@ -904,7 +997,10 @@ async function runTestHubReleaseValidation(
     process.env.SOLIDX_RELEASE_TEST_HUB_APP,
     RELEASE_TEST_HUB_APP_FALLBACK_NAME,
   );
-  console.log(`▶ Test Hub run of "${appName}" with tags ${item.includeTags}`);
+  const selection = item.scenarioIds
+    ? `${item.scenarioIds.length} scenario(s) from the selected groups`
+    : `tags ${item.includeTags.join(', ')}`;
+  console.log(`▶ Test Hub run of "${appName}" with ${selection}`);
   if (dryRun) {
     console.log(`[dry-run] ${item.label}`);
     return;
@@ -916,7 +1012,8 @@ async function runTestHubReleaseValidation(
   console.log(`Setting ${TEST_DATA_SECRET_KEY} for "${app.name}"`);
   await client.setTestDataSecret(app.id, apiKey);
 
-  const testRunId = await client.startRun(app.id, [item.includeTags], headless);
+  // Waits for the API to load the scenarios (it does so at boot, after it starts listening) before starting the run.
+  const testRunId = await client.startRunWhenLoaded(app.id, item.includeTags, headless, item.viewport, item.scenarioIds);
   console.log(`Test Hub run #${testRunId} started. Waiting for it to finish...`);
 
   const timeoutMinutes = releaseTestTimeoutMinutes();
@@ -1090,11 +1187,19 @@ async function runSharedReleaseFlow(versionType: string, options: PublishOptions
     if (options.skipTests && options.testsOnly) {
       throw new Error('Cannot use --skip-tests and --tests-only together.');
     }
+    if (options.skipTests && options.testGroup) {
+      throw new Error('Cannot use --skip-tests with --test-group.');
+    }
 
     if (options.skipTests) {
       console.log('Skipping release validation tests (--skip-tests).');
     } else {
-      await runLocalReleaseValidation(project, dryRun, options.headless === true);
+      await runLocalReleaseValidation(
+        project,
+        dryRun,
+        options.headless === true,
+        parseCsvList(options.testGroup),
+      );
 
       if (options.testsOnly) {
         console.log('Release validation completed successfully (--tests-only). Skipping version bump and publish.');
@@ -1241,13 +1346,21 @@ async function runSharedReleaseFlow(versionType: string, options: PublishOptions
   }
 }
 
-function runSolidLibraryManagementReleaseFlow(versionType: string, options: PublishOptions, project: ResolvedReleaseProject) {
+async function runSolidLibraryManagementReleaseFlow(
+  versionType: string,
+  options: PublishOptions,
+  project: ResolvedReleaseProject,
+): Promise<void> {
   const { mainBranch, devBranch, dryRun, force, preid, isPrerelease } = getReleaseOptions(options);
   const releaseStartedAt = new Date();
   const solidApiPackageJsonPath = project.versionSourcePath || path.join(process.cwd(), 'solid-api', 'package.json');
   const solidApiPackageJson = readRequiredPackageJson(solidApiPackageJsonPath);
   const currentVersion = solidApiPackageJson.version;
   const agentRepoPath = process.env.SOLIDX_AI_AGENT_PATH;
+
+  if (options.testsOnly || options.testGroup) {
+    throw new Error('Run the release tests from solid-core-ui (--tests-only and --test-group are not supported for solid-library-management).');
+  }
   const imageRepository = 'solidxaiorg/solid-library-management-sandbox-base-image';
 
   if (!currentVersion) {
@@ -1334,6 +1447,36 @@ function runSolidLibraryManagementReleaseFlow(versionType: string, options: Publ
   }
 }
 
+/**
+ * The default Test Hub runs of a release: one per run prefix that the scenario file's groups use. Each run selects all
+ * the scenarios of its groups by id, so no tags or project types are needed.
+ */
+function defaultReleaseTestRuns(consumingProjectRoot: string): TestHubRunItem[] {
+  const appName = resolveTestHubApplicationName(
+    consumingProjectRoot,
+    process.env.SOLIDX_RELEASE_TEST_HUB_APP,
+    RELEASE_TEST_HUB_APP_FALLBACK_NAME,
+  );
+  const groups = readScenarioGroups(findScenarioFile(consumingProjectRoot, appName));
+  const runs: TestHubRunItem[] = [];
+  for (const runKey of ALL_RUN_KEYS) {
+    const scenarioIds = [...groups.entries()]
+      .filter(([name]) => name.startsWith(`${runKey} `))
+      .flatMap(([, ids]) => ids);
+    if (scenarioIds.length === 0) continue;
+    runs.push({
+      includeTags: [],
+      scenarioIds,
+      label: RELEASE_TEST_RUN_LABELS[runKey],
+      viewport: runKey === 'Mobile' ? RELEASE_TEST_MOBILE_VIEWPORT : undefined,
+    });
+  }
+  if (runs.length === 0) {
+    throw new Error(`No Desktop, Mobile or API groups in ${appName}'s scenario file, so there is nothing to run.`);
+  }
+  return runs;
+}
+
 export function registerReleaseCommand(program: Command) {
   program
     .command('release [version-type]')
@@ -1344,6 +1487,10 @@ export function registerReleaseCommand(program: Command) {
     .option('--skip-tests', 'Skip local release validation tests')
     .option('--headless', 'Run the release validation UI tests with the browser in headless mode (default: headed)')
     .option('--tests-only', 'Run only the local release validation workflow and stop before publishing')
+    .option(
+      '--test-group <groups>',
+      'Comma-separated test groups to run: a bare name runs "Desktop <name>" and "Mobile <name>" where they exist; a full name such as "Mobile <name>" runs only that one',
+    )
     .option('--no-merge', 'Skip reverse merge to dev after stable release')
     .option('--from <ref>', 'Cut the release branch from <ref> (branch, tag or SHA) instead of HEAD. Stable releases only')
     .option('--from-dev', 'Shorthand for --from <dev branch>')
@@ -1379,6 +1526,7 @@ Examples:
     $ solidctl release --force      # Override branch checks
     $ solidctl release --skip-tests # Skip local release validation
     $ solidctl release --tests-only # Run validation workflow only
+    $ solidctl release --tests-only --test-group=<group>,<group>  # Run the named groups on every run they exist on
     $ solidctl release --headless   # Run release UI tests with the browser headless (default: headed)
     $ solidctl release --no-merge          # Skip main → dev merge after stable release
     $ solidctl release --enhance-changelog # AI-enhanced changelog (requires $SOLIDCTL_AI_CMD to be set)
@@ -1415,7 +1563,7 @@ Configuration:
           await runSharedReleaseFlow(versionType, options, project);
           break;
         case 'solid-library-management':
-          runSolidLibraryManagementReleaseFlow(versionType, options, project);
+          await runSolidLibraryManagementReleaseFlow(versionType, options, project);
           break;
         case 'solid-code-builder':
           await runSharedReleaseFlow(versionType, options, project);
