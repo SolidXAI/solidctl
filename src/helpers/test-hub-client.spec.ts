@@ -164,7 +164,7 @@ describe('TestHubClient', () => {
 
     await expect(client().startRun(3, ['ui-mobile-all-flows'], false, 'iphone-12-pro')).resolves.toBe(44);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-      includeTags: ['ui-all-flows'],
+      includeTags: ['ui-mobile-all-flows'],
       headless: false,
       viewport: 'iphone-12-pro',
     });
