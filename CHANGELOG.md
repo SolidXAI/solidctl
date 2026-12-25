@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.53-beta.11] - 2026-12-25
+
+### Added
+
+- add layout-targeted UI build options and validation
+
 ## [0.1.53-beta.10] - 2026-12-17
 
 ## [0.1.53-beta.9] - 2026-12-16
