@@ -127,6 +127,43 @@ This command:
 
 > Must be run from the project root (the directory containing both `solid-api/` and `solid-ui/`).
 
+#### Layout-targeted UI builds
+
+Build the complete UI as before, or restrict the generated application's router to one registered custom layout:
+
+```bash
+solidctl build --ui-only
+solidctl build --ui-only --layout merchant-app --out-dir dist/merchant-app
+```
+
+`--layout` selects `SolidUiModule.layouts[].id`, not a display name or URL prefix. The selected route tree retains its URLs, providers, public pages, guards and private pages. `/` redirects to its declared `entryPath`. All unmatched paths render a neutral not-found screen with no links to excluded experiences. Built-in admin/auth, Studio, discovery and embed routes, other registered layouts, and legacy `extraRoutes` are not registered. The Studio launcher is disabled; other event handling remains active.
+
+This is **route selection only**: bundles may contain code/styles for other experiences. Sessions, tokens, auth utilities, Redux, HTTP, events and shared components remain in the existing application bootstrap. This command does not configure API authorization, VPN access or hosting. A client-rendered not-found screen does not set the hosting server's HTTP status.
+
+Both `--layout` and `--out-dir` require `--ui-only`. Output paths are relative to `solid-ui`; the example writes `solid-ui/dist/merchant-app`. Without `--out-dir`, the existing Vite output setting applies. Output must remain inside `solid-ui` and outside source/public/dependency folders. Without `--layout`, existing routing remains combined.
+
+**Project wiring for this first version:**
+
+- Install a core-ui release that supports `SolidRoutesOptions.layoutId` and `AppEventListener.studioEnabled`.
+- Retain the standard eager `./*/*.ui-module.ts` default-import glob and direct `getSolidUiModules` / `createSolidUiModuleRuntime` aggregation in `src/solid-ui-modules.ts`.
+- Declare named layouts inline in module manifests, with literal IDs. Imported/computed registration arrays and custom aggregation are reported as unsupported rather than guessed.
+- Keep `AppRoutes.tsx` as the standard exported function assembling `routes`, then returning `useRoutes(routes)`:
+
+```tsx
+const routes = getSolidRoutes({
+  ...solidUiModuleRuntime.routes,
+  // Optional: layoutDiscoveryMode: "explicit",
+  layoutId: import.meta.env.VITE_SOLIDX_LAYOUT,
+});
+return useRoutes(routes);
+```
+
+- In the existing `App.tsx`, mount `<AppEventListener studioEnabled={!import.meta.env.VITE_SOLIDX_LAYOUT} />`. Keep its other providers and `AppRoutes` intact.
+- Use the standard `/src/main.tsx` HTML entry and `App.tsx` bootstrap, a single `vite.config.ts`, and build script `vite build` or `tsc -b && vite build`. Custom Vite `root`, input or environment-definition overrides are not supported by this first pass.
+
+SolidCTL statically checks the installed capability, conventional router/aggregator wiring, and literal registered IDs before building. Unknown or duplicate IDs and unsupported wiring fail explicitly. It passes the chosen ID through Vite's build-time environment and forwards the output argument to the existing npm build script; it does not generate a second bootstrap or a build manifest. Updated scaffold templates include the router and event-listener wiring. NBF Merchant App is the reference consuming implementation.
+
+
 ---
 
 ### `seed`

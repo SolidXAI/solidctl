@@ -14,7 +14,7 @@ function App() {
           <LayoutProvider>
             <SolidThemeProvider />
             <SolidFaviconProvider />
-            <AppEventListener />
+            <AppEventListener studioEnabled={!import.meta.env.VITE_SOLIDX_LAYOUT} />
             <AppRoutes />
           </LayoutProvider>
       </StoreProvider>

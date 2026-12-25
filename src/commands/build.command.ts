@@ -4,6 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { validateProjectRoot } from '../helper';
+import { resolveUiOutDir, validateUiBuildScript, validateUiLayoutBuild } from './ui-layout-build';
 
 function exec(cmd: string, cwd?: string) {
   execSync(cmd, {
@@ -135,15 +136,41 @@ function ensureGlobalSolid(shimFiles: any, shimDir: string) {
  * in-process instead of shelling out to `solidctl build`, which would require
  * solidctl to be on PATH.
  */
-export function runBuild(projectRoot: string, options: { uiOnly?: boolean } = {}) {
+export type BuildOptions = { uiOnly?: boolean; layout?: string; outDir?: string };
+
+export function runBuild(projectRoot: string, options: BuildOptions = {}) {
+  if ((options.layout !== undefined || options.outDir !== undefined) && !options.uiOnly) {
+    throw new Error('--layout and --out-dir require --ui-only');
+  }
   if (options.uiOnly) {
     const solidUiDir = path.join(projectRoot, 'solid-ui');
     if (!fs.existsSync(solidUiDir)) {
       throw new Error(`Required folder not found: ${solidUiDir}`);
     }
 
-    console.log('▶ Building solid-ui');
-    exec('npm run build', solidUiDir);
+    if (options.layout !== undefined || options.outDir !== undefined) {
+      validateUiBuildScript(solidUiDir);
+      if (options.layout !== undefined) validateUiLayoutBuild(solidUiDir, options.layout);
+      const outDir = options.outDir === undefined ? undefined : resolveUiOutDir(solidUiDir, options.outDir);
+      // npm.cmd requires a shell on Windows. Keep forwarded paths free of shell syntax.
+      if (process.platform === 'win32' && outDir && !/^[A-Za-z0-9._/\\-]+$/.test(outDir)) {
+        throw new Error('--out-dir contains unsupported characters on Windows');
+      }
+      console.log(`▶ Building solid-ui${options.layout ? ` layout "${options.layout}"` : ''}`);
+      const result = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', [
+        'run', 'build', ...(outDir ? ['--', '--outDir', outDir] : []),
+      ], {
+        cwd: solidUiDir,
+        stdio: 'inherit',
+        shell: process.platform === 'win32',
+        env: { ...process.env, VITE_SOLIDX_LAYOUT: options.layout ?? '' },
+      });
+      if (result.error) throw result.error;
+      if (result.status !== 0) throw new Error(`solid-ui build failed${result.signal ? ` (${result.signal})` : ` (exit ${result.status})`}`);
+    } else {
+      console.log('▶ Building solid-ui');
+      exec('npm run build', solidUiDir);
+    }
     return;
   }
 
@@ -186,7 +213,9 @@ export function registerBuildCommand(program: Command) {
     .command('build')
     .description('Build Solid API and set up Solid CLI')
     .option('--ui-only', 'Build only solid-ui and skip solid-api build')
-    .action((options: { uiOnly?: boolean }) => {
+    .option('--layout <id>', 'Build UI routes for one registered layout (requires --ui-only)')
+    .option('--out-dir <path>', 'UI output directory relative to solid-ui (requires --ui-only)')
+    .action((options: BuildOptions) => {
       validateProjectRoot();
       runBuild(process.cwd(), options);
     });
