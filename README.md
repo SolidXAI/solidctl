@@ -317,53 +317,49 @@ This command validates that both `solid-api/package.json` and `solid-ui/package.
 
 ---
 
-### `agenthub start`
+### AgentHub and SearXNG
 
-Starts the AgentHub runtime manager from your SolidX project root (default: `127.0.0.1:9001`).
+Use `start:dev` to supervise AgentHub. Run from the SolidX project root.
 
 ```bash
-# Local checkout; creates/reuses its .venv and installs editable source
+# Published runtime only
+solidctl start:dev --agenthub
+
+# Local runtime only
 export AGENT_HUB_RUNTIME_PATH=/path/to/agent-hub-runtime
-solidctl agenthub start --local
+solidctl start:dev --agenthub-local
 
-# After solidx-agenthub-runtime is published to PyPI
-solidctl agenthub start
-
-# Change the manager bind address/port
-solidctl agenthub start --local --host 127.0.0.1 --port 9002
-
-# Pass variables directly to the AgentHub manager and its child processes
-solidctl agenthub start --env AGENT_HUB_WORKERS=2 --env FEATURE_FLAG=true
+# Bind address, port, logging and environment overrides
+solidctl start:dev --agenthub-local --agenthub-host 127.0.0.1 --agenthub-port 9002 --agenthub-log-level DEBUG --agenthub-env AGENT_HUB_WORKERS=2
 ```
 
-`--env` is repeatable and accepts `KEY=VALUE`. Command-line values override values loaded from the environment or `.env` files. The manager and processes it launches inherit these variables.
+`--agenthub-env KEY=VALUE` is repeatable. AgentHub requires database and API
+settings. Use `--agenthub` for published or `--agenthub-local` for local source.
+Add `--api`, `--ui` and `--mcp` or `--mcp-local` to select other services.
 
-Python 3.11+ is required. Published installs use a separate `~/.solidx/agenthub-venv`; prerelease versions of solidctl allow prerelease packages with `--pre`. Until the runtime package is published, use `--local`.
+The legacy `solidctl agenthub` command prints migration guidance.
 
-Published mode checks PyPI for updates on solidctl's stable/beta track and asks before upgrading in an interactive terminal (default: no). Non-interactive runs print the manual upgrade command. A successful upgrade exits so you can rerun the command; `--local` skips the update check.
+### SearXNG
 
-Settings load from the OS environment, project-root `.env`, then `solid-api/.env` (earlier values win). `DATABASE_URL` can be built from `DEFAULT_DATABASE_*`; `SOLIDX_API_BASE_URL` is preferred for SolidX API calls, with `BASE_URL` as a compatibility fallback. Pass `APP_ENCRYPTION_KEY` for linked secrets and `AGENT_HUB_MANAGER_INTERNAL_TOKEN` for chat/MCP, along with any other `AGENT_HUB_*` settings. Ctrl+C stops the manager and its agent processes.
-
----
-
-### `agenthub searxng`
-
-Manages the local SearXNG container that backs the AgentHub `web_search` tool. Docker is required. The commands delegate to `agenthub-runtime searxng`, so container name, image, port, and settings stay defined in one place.
+Docker is required for local SearXNG. Start it automatically with AgentHub.
 
 ```bash
-solidctl agenthub searxng up --local       # create/start agenthub-searxng and wait for /healthz (--wait 0 to skip)
-solidctl agenthub searxng status --local   # state, image, URL, health; exits non-zero when not healthy
-solidctl agenthub searxng logs --local --tail 200
-solidctl agenthub searxng down --local     # remove the container; ~/.agenthub/searxng/settings.yml is kept
-
-# Use a different host port (match it when starting the manager)
-solidctl agenthub searxng up --local --env AGENT_HUB_SEARXNG_PORT=8899
-
-# Start SearXNG automatically with the manager instead
-solidctl agenthub start --local --env AGENT_HUB_SEARXNG_AUTOSTART=1
+solidctl start:dev --agenthub-local --agenthub-env AGENT_HUB_SEARXNG_AUTOSTART=1
 ```
 
-Every subcommand accepts `--local` and repeatable `--env KEY=VALUE`, like `agenthub start`. SearXNG is machine-wide, so these commands do not require a project root, but they read `.env` and `solid-api/.env` from the current directory when present so `AGENT_HUB_SEARXNG_*` settings match the manager. They skip the PyPI update check. If the installed runtime predates the SearXNG commands, solidctl tells you to upgrade or use `--local`.
+For individual container operations, use the runtime CLI directly. With the
+local checkout installed, run
+
+```bash
+"$AGENT_HUB_RUNTIME_PATH/.venv/bin/agenthub-runtime" searxng up
+"$AGENT_HUB_RUNTIME_PATH/.venv/bin/agenthub-runtime" searxng status
+"$AGENT_HUB_RUNTIME_PATH/.venv/bin/agenthub-runtime" searxng logs --tail 200
+"$AGENT_HUB_RUNTIME_PATH/.venv/bin/agenthub-runtime" searxng down
+```
+
+For a published installation, use `~/.solidx/agenthub-venv/bin/agenthub-runtime`
+in place of the local executable on macOS/Linux. SearXNG settings can be passed
+through environment variables such as `AGENT_HUB_SEARXNG_PORT`.
 
 ---
 

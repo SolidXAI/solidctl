@@ -989,10 +989,20 @@ export function registerStartCommand(program: Command) {
         )
         .option(
           '--agenthub-env <KEY=VALUE>',
-          'Pass an environment variable to AgentHub (repeatable)',
+          'Pass an environment variable to AgentHub (repeatable). Set AGENT_HUB_SEARXNG_AUTOSTART=1 to start SearXNG with AgentHub (Docker required)',
           (value, previous: string[] = []) => [...previous, value],
           [],
         );
+    }
+
+    if (features.supportsAgentHub) {
+      command.addHelpText(
+        'after',
+        '\nSearXNG is the default web search provider. Automatic container startup is disabled by default.\n' +
+        'Enable it for this run with\n' +
+        '  solidctl start:dev --agenthub --agenthub-env AGENT_HUB_SEARXNG_AUTOSTART=1\n' +
+        'Or set AGENT_HUB_SEARXNG_AUTOSTART=1 in the project .env file. Docker must be running.\n',
+      );
     }
 
     command.action(async (options: StartOptions) => {

@@ -219,7 +219,7 @@ What it runs by default:
 - standalone MCP server (`mcp-remote`)
 - AgentHub manager (after the API port is listening)
 
-Namespaced AgentHub flags: `--agenthub`, `--agenthub-port`, `--agenthub-host`, `--agenthub-local`, `--agenthub-log-level`, `--agenthub-env`. `solidctl start` does not start AgentHub. `solidctl agenthub start` remains a standalone command.
+Namespaced AgentHub flags: `--agenthub`, `--agenthub-port`, `--agenthub-host`, `--agenthub-local`, `--agenthub-log-level`, `--agenthub-env`. `solidctl start` does not start AgentHub. The legacy `solidctl agenthub` command prints migration guidance.
 
 Interactive shortcuts with `--controls`:
 
@@ -284,6 +284,19 @@ Select `--api`, `--ui`, `--agenthub` or `--mcp` to start only the selected
 services. `--agenthub-local` and `--mcp-local` select local runtimes and
 cannot be combined with the published selector for the same service.
 MCP defaults to port 9000 and host 0.0.0.0. Legacy `agent` and `mcp` commands print migration guidance.
+
+For the local AgentHub runtime, set `AGENT_HUB_RUNTIME_PATH` to the checkout
+and select `--agenthub-local`. Configure the manager with `--agenthub-port`,
+`--agenthub-host`, `--agenthub-log-level` and repeatable `--agenthub-env KEY=VALUE`.
+
+```bash
+solidctl start:dev --agenthub-local --agenthub-port 9002
+solidctl start:dev --agenthub --agenthub-env AGENT_HUB_SEARXNG_AUTOSTART=1
+```
+
+For SearXNG status, logs, startup or shutdown, use `agenthub-runtime searxng`
+with `status`, `logs`, `up` or `down` directly from the installed runtime
+environment. Docker is required. Legacy `agenthub` invocations print guidance.
 
 ## Environment variables
 

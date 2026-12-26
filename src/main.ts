@@ -16,7 +16,6 @@ import { registerReleaseCommand } from './commands/release.command';
 import { registerLegacyMigrateCommand } from './commands/legacy-migrate.command';
 import { registerGenerateCommand } from './commands/generate.command';
 import { registerLegacyRuntimeCommands } from './commands/legacy-runtime.command';
-import { registerAgentHubCommand } from './commands/agenthub.command';
 import { registerMigrationCommand } from './commands/migration.command';
 import { registerStartCommand } from './commands/start.command';
 import { registerModuleCommand } from './commands/module.command';
@@ -67,7 +66,6 @@ async function bootstrap() {
   registerGenerateCommand(program);
   registerMigrationCommand(program);
   registerLegacyRuntimeCommands(program);
-  registerAgentHubCommand(program);
   registerStartCommand(program);
   registerModuleCommand(program);
   registerSetupAppCommand(program);

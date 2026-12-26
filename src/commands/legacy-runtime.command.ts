@@ -1,10 +1,12 @@
 import { Command } from 'commander';
 
 /** Keep old invocations discoverable without launching legacy runtimes. */
-export function legacyRuntimeMessage(kind: 'agent' | 'mcp', args: string[]): string {
+export function legacyRuntimeMessage(kind: 'agent' | 'mcp' | 'agenthub', args: string[]): string {
   const subcommand = args.find((arg) => !arg.startsWith('-'));
   let replacement: string;
-  if (kind === 'agent') {
+  if (kind === 'agenthub') {
+    replacement = 'solidctl start:dev --agenthub';
+  } else if (kind === 'agent') {
     replacement = subcommand === 'start'
       ? 'solidctl start:dev --agenthub --mcp'
       : subcommand === 'run'
@@ -24,6 +26,14 @@ export function legacyRuntimeMessage(kind: 'agent' | 'mcp', args: string[]): str
   if (kind === 'agent' && subcommand === 'run') {
     lines.push('Submit the task through AgentHub after starting it. There is no direct CLI equivalent for agent run.');
   }
+  if (kind === 'agenthub' && subcommand === 'start') {
+    if (args.includes('--local')) lines[1] = 'Use solidctl start:dev --agenthub-local instead.';
+    lines.push('Map --port, --host, --log-level and --env to --agenthub-port, --agenthub-host, --agenthub-log-level and --agenthub-env.');
+  }
+  if (kind === 'agenthub' && subcommand === 'searxng') {
+    lines[1] = 'To start SearXNG with AgentHub, use solidctl start:dev --agenthub --agenthub-env AGENT_HUB_SEARXNG_AUTOSTART=1.';
+    lines.push('For up, down, status and logs, use agenthub-runtime searxng <command> directly.');
+  }
   if (kind === 'mcp' && args.includes('--local')) {
     lines[1] = 'Use solidctl start:dev --mcp-local instead.';
   }
@@ -37,7 +47,7 @@ export function legacyRuntimeMessage(kind: 'agent' | 'mcp', args: string[]): str
 }
 
 export function registerLegacyRuntimeCommands(program: Command): void {
-  for (const kind of ['agent', 'mcp'] as const) {
+  for (const kind of ['agent', 'mcp', 'agenthub'] as const) {
     const command = program.command(kind)
       .description('Legacy command — see start:dev')
       .helpOption(false)

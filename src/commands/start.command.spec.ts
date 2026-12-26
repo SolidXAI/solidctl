@@ -87,3 +87,17 @@ describe('start:dev local service selectors', () => {
       .toEqual(expect.arrayContaining(['--mcp', '--mcp-local', '--mcp-port', '--mcp-host']));
   });
 });
+
+describe('start:dev SearXNG help', () => {
+  it('documents opt-in automatic startup', () => {
+    const program = new Command();
+    registerStartCommand(program);
+    let help = '';
+    const command = program.commands.find(command => command.name() === 'start:dev')!;
+    command.configureOutput({ writeOut: (value) => { help += value; } });
+    command.outputHelp();
+    expect(help).toContain('AGENT_HUB_SEARXNG_AUTOSTART=1');
+    expect(help).toContain('Docker');
+    expect(help).toContain('disabled by default');
+  });
+});
