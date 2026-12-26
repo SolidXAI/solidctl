@@ -16,7 +16,6 @@ import {
   waitForMcpReady,
 } from './mcp-lifecycle';
 import { executeMcpInstall } from './mcp-install.command';
-import { prepareAgentMcp } from '../agent.command';
 
 interface FakeServer {
   port: number;
@@ -505,53 +504,3 @@ describe('executeMcpInstall', () => {
   });
 });
 
-describe('prepareAgentMcp', () => {
-  it("reuses this project's server, refuses other owners, and manages a free port", async () => {
-    const root = makeProject('proj-a');
-    const same = await startFakeMcp({ fingerprint: projectFingerprint(root) });
-    const other = await startFakeMcp({ fingerprint: 'ffffffffffffffff' });
-    const logs: string[] = [];
-    const oldDb = process.env.DATABASE_URL;
-    try {
-      expect(
-        await prepareAgentMcp(root, 'agent', String(same.port), (m) =>
-          logs.push(m),
-        ),
-      ).toEqual({ mode: 'reuse', port: String(same.port) });
-      expect(
-        await prepareAgentMcp(root, 'agent', String(other.port), (m) =>
-          logs.push(m),
-        ),
-      ).toEqual({ mode: 'off' });
-      expect(logs.join('\n')).toMatch(/different SolidX project/);
-
-      process.env.DATABASE_URL = 'postgresql://u@localhost:5432/db';
-      const port = String(await freePort());
-      const managed = await prepareAgentMcp(
-        root,
-        'agent',
-        port,
-        () => undefined,
-      );
-      expect(managed.mode).toBe('managed');
-      if (managed.mode === 'managed') {
-        expect(managed.launchConfig.args).toEqual([
-          'mcp-remote',
-          '--host',
-          '0.0.0.0',
-          '--port',
-          port,
-          '--log-level',
-          'INFO',
-          '--mount-path',
-          '/mcp',
-        ]);
-        expect(managed.launchConfig.env.SOLIDX_PROJECT_ROOT).toBe(root);
-      }
-    } finally {
-      if (oldDb === undefined) delete process.env.DATABASE_URL;
-      else process.env.DATABASE_URL = oldDb;
-      await Promise.all([same.close(), other.close()]);
-    }
-  });
-});

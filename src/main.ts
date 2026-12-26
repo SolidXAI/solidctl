@@ -15,8 +15,7 @@ import { registerCreateAppCommand } from './commands/create-app/create-app.comma
 import { registerReleaseCommand } from './commands/release.command';
 import { registerLegacyMigrateCommand } from './commands/legacy-migrate.command';
 import { registerGenerateCommand } from './commands/generate.command';
-import { registerMcpCommand } from './commands/mcp.command';
-import { registerAgentCommand } from './commands/agent.command';
+import { registerLegacyRuntimeCommands } from './commands/legacy-runtime.command';
 import { registerAgentHubCommand } from './commands/agenthub.command';
 import { registerMigrationCommand } from './commands/migration.command';
 import { registerStartCommand } from './commands/start.command';
@@ -44,10 +43,6 @@ async function bootstrap() {
 
   const program = new Command();
 
-  // Ensure options appearing after a subcommand name belong to that subcommand,
-  // not the root program. Without this, the root program's `--version` would
-  // intercept `solidctl agent --version` / `solidctl mcp --version` and print
-  // the CLI version instead of letting the subcommand handle it.
   program.enablePositionalOptions();
 
   program
@@ -71,8 +66,7 @@ async function bootstrap() {
   registerLegacyMigrateCommand(program);
   registerGenerateCommand(program);
   registerMigrationCommand(program);
-  registerMcpCommand(program);
-  registerAgentCommand(program);
+  registerLegacyRuntimeCommands(program);
   registerAgentHubCommand(program);
   registerStartCommand(program);
   registerModuleCommand(program);

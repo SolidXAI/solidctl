@@ -340,7 +340,7 @@ solidctl agenthub start --env AGENT_HUB_WORKERS=2 --env FEATURE_FLAG=true
 
 Python 3.11+ is required. Published installs use a separate `~/.solidx/agenthub-venv`; prerelease versions of solidctl allow prerelease packages with `--pre`. Until the runtime package is published, use `--local`.
 
-Like `solidctl agent start`, published mode checks PyPI for updates on solidctl's stable/beta track and asks before upgrading in an interactive terminal (default: no). Non-interactive runs print the manual upgrade command. A successful upgrade exits so you can rerun the command; `--local` skips the update check.
+Published mode checks PyPI for updates on solidctl's stable/beta track and asks before upgrading in an interactive terminal (default: no). Non-interactive runs print the manual upgrade command. A successful upgrade exits so you can rerun the command; `--local` skips the update check.
 
 Settings load from the OS environment, project-root `.env`, then `solid-api/.env` (earlier values win). `DATABASE_URL` can be built from `DEFAULT_DATABASE_*`; `SOLIDX_API_BASE_URL` is preferred for SolidX API calls, with `BASE_URL` as a compatibility fallback. Pass `APP_ENCRYPTION_KEY` for linked secrets and `AGENT_HUB_MANAGER_INTERNAL_TOKEN` for chat/MCP, along with any other `AGENT_HUB_*` settings. Ctrl+C stops the manager and its agent processes.
 
@@ -413,3 +413,18 @@ my-solid-app/
 ## License
 
 BSL-1.1 © [Logicloop](https://logicloop.io)
+
+## Development services
+
+`solidctl start:dev` starts API, UI, AgentHub and MCP using published runtimes.
+Select individual services with `--api`, `--ui`, `--agenthub` or `--mcp`.
+Use `--agenthub-local` or `--mcp-local` to select the respective local checkout.
+The published and local selectors for the same service are mutually exclusive.
+
+```bash
+solidctl start:dev --ui --api --agenthub-local --mcp-local
+solidctl start:dev --mcp-local --mcp-port 9100 --mcp-host 127.0.0.1
+```
+
+MCP defaults to port 9000 and host 0.0.0.0. The standalone `agent` and `mcp`
+CLI commands have been removed.

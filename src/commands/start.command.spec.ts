@@ -1,5 +1,5 @@
 import { Command } from 'commander';
-import { registerStartCommand, resolveStartServices } from './start.command';
+import { registerStartCommand, resolveStartServices, validateStartSelectors } from './start.command';
 import { RELEASE_VALIDATION_START_DEV_ARGS } from './release.command';
 
 describe('resolveStartServices', () => {
@@ -55,5 +55,35 @@ describe('start:dev AgentHub flags', () => {
     expect(optionNames('start')).not.toEqual(
       expect.arrayContaining(['--agenthub', '--agenthub-port']),
     );
+  });
+});
+
+describe('start:dev local service selectors', () => {
+  const features = { supportsMcp: true, supportsAgentHub: true };
+
+  it('selects local services individually and in combinations', () => {
+    expect(resolveStartServices({ agenthubLocal: true }, features)).toEqual(['agenthub']);
+    expect(resolveStartServices({ mcpLocal: true }, features)).toEqual(['mcp']);
+    expect(resolveStartServices({ ui: true, api: true, agenthubLocal: true, mcpLocal: true }, features))
+      .toEqual(['api', 'ui', 'mcp', 'agenthub']);
+    expect(resolveStartServices({ ui: true, api: true, agenthub: true, mcp: true }, features))
+      .toEqual(['api', 'ui', 'mcp', 'agenthub']);
+  });
+
+  it('rejects conflicting selectors and invalid MCP settings', () => {
+    expect(() => validateStartSelectors({ agenthub: true, agenthubLocal: true })).toThrow('--agenthub');
+    expect(() => validateStartSelectors({ mcp: true, mcpLocal: true })).toThrow('--mcp');
+    for (const mcpPort of ['0', '65536', '1.5', 'abc', '']) {
+      expect(() => validateStartSelectors({ mcpPort })).toThrow('--mcp-port');
+    }
+    expect(() => validateStartSelectors({ mcpHost: '' })).toThrow('--mcp-host');
+    expect(() => validateStartSelectors({ mcpLocal: true, mcpPort: '9100', mcpHost: '127.0.0.1' })).not.toThrow();
+  });
+
+  it('registers MCP configuration flags on start:dev', () => {
+    const program = new Command();
+    registerStartCommand(program);
+    expect(program.commands.find(c => c.name() === 'start:dev')?.options.map(o => o.long))
+      .toEqual(expect.arrayContaining(['--mcp', '--mcp-local', '--mcp-port', '--mcp-host']));
   });
 });

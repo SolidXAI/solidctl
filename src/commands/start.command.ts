@@ -67,6 +67,9 @@ export type StartOptions = {
   plain?: boolean;
   ui?: boolean;
   mcp?: boolean;
+  mcpLocal?: boolean;
+  mcpPort?: string;
+  mcpHost?: string;
   agenthub?: boolean;
   agenthubPort?: string;
   agenthubHost?: string;
@@ -75,6 +78,22 @@ export type StartOptions = {
   agenthubEnv?: string[];
 };
 
+export function validateStartSelectors(options: StartOptions): void {
+  if (options.agenthub && options.agenthubLocal) {
+    throw new Error('Use either --agenthub or --agenthub-local, not both.');
+  }
+  if (options.mcp && options.mcpLocal) {
+    throw new Error('Use either --mcp or --mcp-local, not both.');
+  }
+  if (options.mcpPort !== undefined &&
+      (!/^\d+$/.test(options.mcpPort) || Number(options.mcpPort) < 1 || Number(options.mcpPort) > 65535)) {
+    throw new Error('--mcp-port must be an integer between 1 and 65535.');
+  }
+  if (options.mcpHost !== undefined && !options.mcpHost.trim()) {
+    throw new Error('--mcp-host must not be empty.');
+  }
+}
+
 export function resolveStartServices(
   options: StartOptions,
   features: StartSupervisorFeatures = {},
@@ -82,8 +101,8 @@ export function resolveStartServices(
   const selected: StartServiceName[] = [];
   if (options.api) selected.push('api');
   if (options.ui) selected.push('ui');
-  if (features.supportsMcp && options.mcp) selected.push('mcp');
-  if (features.supportsAgentHub && options.agenthub) selected.push('agenthub');
+  if (features.supportsMcp && (options.mcp || options.mcpLocal)) selected.push('mcp');
+  if (features.supportsAgentHub && (options.agenthub || options.agenthubLocal)) selected.push('agenthub');
   if (selected.length) {
     return selected;
   }
@@ -145,7 +164,7 @@ export class StartSupervisor {
     this.activeServices = resolveStartServices(options, features);
     this.apiPort = this.resolveApiPort();
     this.uiPort = this.resolveUiPort();
-    this.mcpPort = MCP_DEFAULT_OPTIONS.port;
+    this.mcpPort = options.mcpPort ?? MCP_DEFAULT_OPTIONS.port;
     this.agenthubPort = options.agenthubPort ?? AGENT_HUB_DEFAULT_PORT;
 
     this.serviceConfigs = {
@@ -269,7 +288,7 @@ export class StartSupervisor {
   /** A taken port must abort before anything starts or any client is switched. */
   private async assertMcpPortAvailable() {
     const state = await inspectMcpPort(
-      MCP_DEFAULT_OPTIONS.host,
+      this.startOptions.mcpHost ?? MCP_DEFAULT_OPTIONS.host,
       this.mcpPort,
       this.projectRoot,
     );
@@ -291,7 +310,7 @@ export class StartSupervisor {
     };
     void activateMcpForRuntime({
       projectRoot: this.projectRoot,
-      bindHost: argValue('--host', MCP_DEFAULT_OPTIONS.host),
+      bindHost: argValue('--host', this.startOptions.mcpHost ?? MCP_DEFAULT_OPTIONS.host),
       port: this.mcpPort,
       mountPath: argValue('--mount-path', MCP_DEFAULT_OPTIONS.mountPath),
       log: (message) => this.printStatus(message),
@@ -304,7 +323,7 @@ export class StartSupervisor {
 
     try {
       this.mcpLaunchConfig = await resolveMcpLaunchConfig(
-        { ...MCP_DEFAULT_OPTIONS },
+        { ...MCP_DEFAULT_OPTIONS, port: this.mcpPort, host: this.startOptions.mcpHost ?? MCP_DEFAULT_OPTIONS.host, local: this.startOptions.mcpLocal },
         this.projectRoot,
       );
       this.mcpPort = this.mcpLaunchConfig.args[
@@ -939,7 +958,13 @@ export function registerStartCommand(program: Command) {
       .option('--ui', 'Only supervise solid-ui');
 
     if (features.supportsMcp) {
-      command.option('--mcp', 'Only supervise the MCP server');
+      command.option('--mcp', 'Supervise the published MCP server');
+      if (features.supportsAgentHub) {
+        command
+          .option('--mcp-local', 'Supervise MCP from local agent source')
+          .option('--mcp-port <port>', 'MCP server port', MCP_DEFAULT_OPTIONS.port)
+          .option('--mcp-host <host>', 'MCP server bind host', MCP_DEFAULT_OPTIONS.host);
+      }
     }
 
     if (features.supportsAgentHub) {
@@ -972,6 +997,7 @@ export function registerStartCommand(program: Command) {
 
     command.action(async (options: StartOptions) => {
         validateProjectRoot();
+        if (features.supportsAgentHub) validateStartSelectors(options);
 
         if (features.supportsAgentHub) {
           parseAgentHubPort(options.agenthubPort ?? AGENT_HUB_DEFAULT_PORT, '--agenthub-port');
