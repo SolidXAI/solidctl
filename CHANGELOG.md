@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.53-beta.14] - 2026-12-26
+
+### Changed
+
+- update AgentHub commands and improve legacy runtime guidance
+
 ## [0.1.53-beta.13] - 2026-12-26
 
 ### Changed
