@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.53-beta.13] - 2026-12-26
+
+### Changed
+
+- remove agent and MCP command implementations, introduce legacy runtime guidance
+
 ## [0.1.53-beta.12] - 2026-12-26
 
 ## [0.1.53-beta.11] - 2026-12-25
