@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.53-beta.17] - 2026-12-29
+
+### Added
+
+- update start:dev command to use new AgentHub flags and remove MCP supervision
+
 ## [0.1.53-beta.16] - 2026-12-29
 
 ### Added
