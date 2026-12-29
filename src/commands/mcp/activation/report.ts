@@ -13,6 +13,8 @@ function describeAction(a: ClientAction, archives: boolean): string | null {
       return `update ${a.serverName} (${a.detail})`;
     case 'unchanged':
       return `${a.serverName} already active`;
+    case 'remove-legacy':
+      return `remove legacy ${a.serverName}`;
     case 'disable':
       return `disable ${a.serverName}`;
     case 'archive':

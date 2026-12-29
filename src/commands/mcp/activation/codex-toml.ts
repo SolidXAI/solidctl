@@ -236,6 +236,20 @@ export function parseCodexServers(text: string): CodexServer[] {
   return [...byName.values()];
 }
 
+/** Remove a server's main table and every child table, including non-contiguous sections. */
+export function removeCodexServer(text: string, name: string): string {
+  const server = parseCodexServers(text).find(s => s.name === name);
+  if (!server) return text;
+  const lines = text.split('\n');
+  for (const segment of [...server.segments].sort((a, b) => b.start - a.start)) {
+    // Comments/blank lines before the next table may belong to that next table.
+    let end = segment.end;
+    while (end > segment.start + 1 && (!lines[end - 1].trim() || lines[end - 1].trimStart().startsWith('#'))) end--;
+    lines.splice(segment.start, end - segment.start);
+  }
+  return lines.join('\n');
+}
+
 function findServer(
   text: string,
   name: string,

@@ -91,6 +91,22 @@ function envFor(req: ActivationRequest): ClientEnv {
   };
 }
 
+function isOzzyMigration(req: ActivationRequest): boolean {
+  return req.target.kind === 'agent' && req.targetMode === 'install' && req.target.agentName === 'ozzy';
+}
+
+function legacyProjectNames(req: ActivationRequest, registry: McpRegistryData): Set<string> {
+  if (!isOzzyMigration(req)) return new Set();
+  const names = new Set([`solidx-${req.target.projectName}-mcp`]);
+  const saved = registry.projects[req.target.projectName];
+  if (saved?.serverName) names.add(saved.serverName);
+  // An old custom name can have been reused by another project; it is no longer unambiguously ours.
+  for (const [project, entry] of Object.entries(registry.projects)) {
+    if (project !== req.target.projectName) names.delete(entry.serverName);
+  }
+  return names;
+}
+
 function planClient(
   client: AgentName,
   req: ActivationRequest,
@@ -126,6 +142,7 @@ function planClient(
       platform: env.platform,
       deactivateOthers: req.deactivateOthers,
       protectedNames: new Set(Object.keys(registry.agents ?? {})),
+      legacyProjectNames: legacyProjectNames(req, registry),
     });
     const forced = Boolean(req.force) && out.targetActive && out.after !== null;
     return {
@@ -310,6 +327,18 @@ export async function activateMcpRegistration(
       }
       if (req.target.kind === 'agent') {
         const activeIn = plans.filter(p => p.targetActive && p.status !== 'error').map(p => p.client);
+        // Retire archived legacy definitions too, so standalone startup cannot restore them.
+        const legacyNames = legacyProjectNames(req, registry);
+        for (const client of activeIn) {
+          for (const name of legacyNames) {
+            if (!registry.agents?.[name]) delete registry.archived[client]?.[name];
+          }
+        }
+        const legacyProject = registry.projects[req.target.projectName];
+        if (isOzzyMigration(req) && legacyProject) {
+          legacyProject.clients = legacyProject.clients.filter(client => !activeIn.includes(client));
+          if (!legacyProject.clients.length && registry.active?.projectName === req.target.projectName) delete registry.active;
+        }
         const previous = registry.agents?.[req.target.serverName];
         (registry.agents ??= {})[req.target.serverName] = {
           serverName: req.target.serverName, url: req.target.url,

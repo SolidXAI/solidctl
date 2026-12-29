@@ -1,6 +1,7 @@
 import {
   appendCodexServer,
   parseCodexServers,
+  removeCodexServer,
   setCodexServerApiKey,
   setCodexServerEnabled,
   setCodexServerUrl,
@@ -151,5 +152,21 @@ describe('codex edits', () => {
     expect(setCodexServerEnabled(crlf, 'solidx-a-mcp', false)).toBe(
       crlf.replace('enabled = true', 'enabled = false'),
     );
+  });
+});
+
+
+describe('removeCodexServer', () => {
+  it('removes every table of a quoted server without disturbing unrelated text or multiline strings', () => {
+    const head = 'instructions = """\n[mcp_servers."old.name"]\nnot a real table\n"""\n';
+    const unrelated = '# preserve this profile\n[profiles.keep]\nmodel = "keep"\n';
+    const input = head + '[mcp_servers."old.name"]\nurl = "http://localhost:9000/mcp"\n' + unrelated
+      + '[mcp_servers.other]\ncommand = "node"\n'
+      + "[mcp_servers.'old.name'.http_headers]\nsolidx-api-key = \"sldx_old\"\n";
+    const result = removeCodexServer(input, 'old.name');
+    expect(result).toContain(head);
+    expect(result).toContain(unrelated);
+    expect(parseCodexServers(result).map(s => s.name)).toEqual(['other']);
+    expect(removeCodexServer(result, 'old.name')).toBe(result);
   });
 });

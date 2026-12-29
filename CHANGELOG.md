@@ -8,6 +8,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `solidctl agent install` migrates the consuming project's legacy MCP registrations only when installing Ozzy (resolved agent name `ozzy`, including ID selection). Other agents do not run legacy cleanup. Ozzy migration replaces the old URL across Codex, Claude Code, Claude Desktop and Cursor. It removes default/custom legacy entries and Codex child tables, retires archived copies, preserves other projects and AgentHub registrations, and supports dry-run previews and existing backup/rollback behavior.
+
 ### Added
 
 - `solidctl agent start` starts the shared AgentHub runtime manager with the retained port/host/local/log-level/env/plain options and foreground controls. Agent selectors are rejected. SearXNG up/down/status/logs commands are available under `solidctl agent searxng`; `agenthub` remains retired. Runtime settings supplied via `--env` are validated after overrides, and default MCP/worker callback URLs follow the selected manager port.

@@ -11,6 +11,7 @@ import {
 import {
   appendCodexServer,
   parseCodexServers,
+  removeCodexServer,
   setCodexServerApiKey,
   setCodexServerEnabled,
   setCodexServerUrl,
@@ -41,7 +42,7 @@ export type TargetMode = 'install' | 'if-present';
 export type ClientAction =
   | { kind: 'add' | 'restore' | 'enable' | 'unchanged'; serverName: string }
   | { kind: 'update'; serverName: string; detail: string }
-  | { kind: 'disable' | 'archive'; serverName: string }
+  | { kind: 'disable' | 'archive' | 'remove-legacy'; serverName: string }
   | { kind: 'ambiguous'; serverName: string; reason: string };
 
 export interface ReconcileInput {
@@ -53,6 +54,7 @@ export interface ReconcileInput {
   platform: NodeJS.Platform;
   deactivateOthers?: boolean;
   protectedNames?: ReadonlySet<string>;
+  legacyProjectNames?: ReadonlySet<string>;
 }
 
 export interface ReconcileOutput {
@@ -127,6 +129,23 @@ function detectIndent(text: string | null): string | number {
   return m ? m[1] : 2;
 }
 
+function isAgentHubUrl(url: string | undefined): boolean {
+  try { return /\/mcp\/agents(?:\/|$)/.test(new URL(url ?? '').pathname); }
+  catch { return false; }
+}
+
+function isLegacyProjectEntry(facts: EntryFacts, input: ReconcileInput): boolean {
+  if (!input.legacyProjectNames?.has(facts.name) || input.protectedNames?.has(facts.name)) return false;
+  // A user may already have reused the legacy name for an AgentHub connection.
+  return !isAgentHubUrl(facts.url);
+}
+
+function keepAgentHubTarget(input: ReconcileInput): ReconcileOutput {
+  return { after: input.text, changed: false, archive: {}, restored: [], targetActive: false,
+    actions: [{ kind: 'ambiguous', serverName: input.target.serverName,
+      reason: 'already registered as an AgentHub agent; standalone MCP activation left it unchanged' }] };
+}
+
 export function reconcileJsonClient(
   input: ReconcileInput,
   codec: JsonEntryCodec,
@@ -153,6 +172,10 @@ export function reconcileJsonClient(
     : {};
   const targetName = input.target.serverName;
   const existing = servers[targetName];
+  if (input.target.kind !== 'agent' && existing !== undefined &&
+      (input.protectedNames?.has(targetName) || isAgentHubUrl(codec.facts(targetName, existing).url))) {
+    return keepAgentHubTarget(input);
+  }
   const archivedTarget = input.archived[targetName]?.entry;
   const install =
     input.targetMode === 'install' ||
@@ -193,6 +216,10 @@ export function reconcileJsonClient(
   for (const [name, entry] of Object.entries(servers)) {
     if (name === targetName) {
       next[name] = targetEntry ?? entry;
+      continue;
+    }
+    if (isLegacyProjectEntry(codec.facts(name, entry), input)) {
+      actions.push({ kind: 'remove-legacy', serverName: name });
       continue;
     }
     if (input.deactivateOthers === false || input.protectedNames?.has(name)) {
@@ -330,16 +357,26 @@ export function reconcileCodexClient(input: ReconcileInput): ReconcileOutput {
   const servers = parseCodexServers(text);
   const targetName = input.target.serverName;
   const existing = servers.find((s) => s.name === targetName);
+  if (input.target.kind !== 'agent' && existing &&
+      (input.protectedNames?.has(targetName) || isAgentHubUrl(existing.url))) {
+    return keepAgentHubTarget(input);
+  }
   const install = input.targetMode === 'install' || existing !== undefined;
   const actions: ClientAction[] = [];
 
   for (const server of servers) {
-    if (server.name === targetName || input.deactivateOthers === false || input.protectedNames?.has(server.name)) continue;
+    if (server.name === targetName) continue;
     const facts: EntryFacts = {
       name: server.name,
       url: server.url,
       hasSolidxKey: server.hasSolidxKey,
     };
+    if (isLegacyProjectEntry(facts, input)) {
+      text = removeCodexServer(text, server.name);
+      actions.push({ kind: 'remove-legacy', serverName: server.name });
+      continue;
+    }
+    if (input.deactivateOthers === false || input.protectedNames?.has(server.name)) continue;
     const ownership = classifyEntry(facts, input.knownNames, input.target.url);
     if (ownership === 'managed') {
       if (server.enabled !== false) {
