@@ -1,13 +1,14 @@
 import { Command } from 'commander';
 import { registerStartCommand, resolveStartServices, validateStartSelectors } from './start.command';
 import { RELEASE_VALIDATION_START_DEV_ARGS } from './release.command';
+import { registerAgentStartCommand } from './agent/agent-start.command';
 
 describe('resolveStartServices', () => {
-  const startDev = { supportsMcp: true, supportsAgentHub: true };
+  const startDev = { supportsAgentHub: true };
   const start = { supportsMcp: true };
 
-  it('defaults start:dev to api, ui, mcp, and agenthub', () => {
-    expect(resolveStartServices({}, startDev)).toEqual(['api', 'ui', 'mcp', 'agenthub']);
+  it('defaults start:dev to api, ui and agenthub', () => {
+    expect(resolveStartServices({}, startDev)).toEqual(['api', 'ui', 'agenthub']);
   });
 
   it('does not include agenthub in the production start command', () => {
@@ -16,16 +17,16 @@ describe('resolveStartServices', () => {
 
   it('treats explicit selectors as exclusive', () => {
     expect(resolveStartServices({ api: true, ui: true }, startDev)).toEqual(['api', 'ui']);
-    expect(resolveStartServices({ agenthub: true }, startDev)).toEqual(['agenthub']);
-    expect(resolveStartServices({ api: true, agenthub: true }, startDev)).toEqual([
+    expect(resolveStartServices({ agent: true }, startDev)).toEqual(['agenthub']);
+    expect(resolveStartServices({ api: true, agent: true }, startDev)).toEqual([
       'api',
       'agenthub',
     ]);
-    expect(resolveStartServices({ mcp: true }, startDev)).toEqual(['mcp']);
+    expect(resolveStartServices({ mcp: true }, startDev)).toEqual(['api', 'ui', 'agenthub']);
   });
 
   it('ignores agenthub and mcp selectors the command does not support', () => {
-    expect(resolveStartServices({ agenthub: true, mcp: true }, {})).toEqual(['api', 'ui']);
+    expect(resolveStartServices({ agent: true, mcp: true }, {})).toEqual(['api', 'ui']);
   });
 });
 
@@ -36,6 +37,26 @@ describe('release validation start:dev spawn', () => {
 });
 
 describe('start:dev AgentHub flags', () => {
+  it('matches the manager settings available under agent start', () => {
+    const program = new Command();
+    registerStartCommand(program);
+    registerAgentStartCommand(program.command('agent'));
+    const dev = program.commands.find(command => command.name() === 'start:dev')!;
+    const start = program.commands.find(command => command.name() === 'agent')!.commands[0];
+    const devOptions = dev.options.map(option => option.long);
+    const startOptions = start.options.map(option => option.long);
+    for (const [devFlag, startFlag] of [
+      ['--agent-port', '--port'], ['--agent-host', '--host'], ['--agent-local', '--local'],
+      ['--agent-log-level', '--log-level'], ['--agent-env', '--env'],
+    ]) {
+      expect(devOptions).toContain(devFlag);
+      expect(startOptions).toContain(startFlag);
+    }
+    expect(devOptions).toContain('--plain');
+    expect(startOptions).toContain('--plain');
+    expect(devOptions.some(option => option?.startsWith('--agenthub'))).toBe(false);
+  });
+
   it('namespaces AgentHub options on start:dev and omits them from start', () => {
     const program = new Command().exitOverride();
     registerStartCommand(program);
@@ -44,47 +65,42 @@ describe('start:dev AgentHub flags', () => {
 
     expect(optionNames('start:dev')).toEqual(
       expect.arrayContaining([
-        '--agenthub',
-        '--agenthub-port',
-        '--agenthub-host',
-        '--agenthub-local',
-        '--agenthub-log-level',
-        '--agenthub-env',
+        '--agent',
+        '--agent-port',
+        '--agent-host',
+        '--agent-local',
+        '--agent-log-level',
+        '--agent-env',
       ]),
     );
     expect(optionNames('start')).not.toEqual(
-      expect.arrayContaining(['--agenthub', '--agenthub-port']),
+      expect.arrayContaining(['--agent', '--agent-port']),
     );
   });
 });
 
-describe('start:dev local service selectors', () => {
-  const features = { supportsMcp: true, supportsAgentHub: true };
+describe('start:dev service selectors', () => {
+  const features = { supportsAgentHub: true };
 
-  it('selects local services individually and in combinations', () => {
-    expect(resolveStartServices({ agenthubLocal: true }, features)).toEqual(['agenthub']);
-    expect(resolveStartServices({ mcpLocal: true }, features)).toEqual(['mcp']);
-    expect(resolveStartServices({ ui: true, api: true, agenthubLocal: true, mcpLocal: true }, features))
-      .toEqual(['api', 'ui', 'mcp', 'agenthub']);
-    expect(resolveStartServices({ ui: true, api: true, agenthub: true, mcp: true }, features))
-      .toEqual(['api', 'ui', 'mcp', 'agenthub']);
+  it('selects local AgentHub individually and in combinations', () => {
+    expect(resolveStartServices({ agentLocal: true }, features)).toEqual(['agenthub']);
+    expect(resolveStartServices({ ui: true, api: true, agentLocal: true }, features))
+      .toEqual(['api', 'ui', 'agenthub']);
   });
 
-  it('rejects conflicting selectors and invalid MCP settings', () => {
-    expect(() => validateStartSelectors({ agenthub: true, agenthubLocal: true })).toThrow('--agenthub');
-    expect(() => validateStartSelectors({ mcp: true, mcpLocal: true })).toThrow('--mcp');
-    for (const mcpPort of ['0', '65536', '1.5', 'abc', '']) {
-      expect(() => validateStartSelectors({ mcpPort })).toThrow('--mcp-port');
-    }
-    expect(() => validateStartSelectors({ mcpHost: '' })).toThrow('--mcp-host');
-    expect(() => validateStartSelectors({ mcpLocal: true, mcpPort: '9100', mcpHost: '127.0.0.1' })).not.toThrow();
+  it('rejects conflicting AgentHub selectors', () => {
+    expect(() => validateStartSelectors({ agent: true, agentLocal: true })).toThrow('--agent');
   });
 
-  it('registers MCP configuration flags on start:dev', () => {
+  it('does not register legacy MCP options on start:dev', () => {
     const program = new Command();
     registerStartCommand(program);
-    expect(program.commands.find(c => c.name() === 'start:dev')?.options.map(o => o.long))
-      .toEqual(expect.arrayContaining(['--mcp', '--mcp-local', '--mcp-port', '--mcp-host']));
+    const options = program.commands.find(c => c.name() === 'start:dev')!.options.map(o => o.long);
+    for (const flag of ['--mcp', '--mcp-local', '--mcp-port', '--mcp-host']) {
+      expect(options).not.toContain(flag);
+    }
+    expect(options).toContain('--agent');
+    expect(program.commands.find(c => c.name() === 'start')!.options.map(o => o.long)).toContain('--mcp');
   });
 });
 

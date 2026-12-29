@@ -90,7 +90,7 @@ export class AgentHubClient {
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000) });
     } catch (error) {
       if (signal?.aborted) throw error;
-      throw new Error(`Cannot reach AgentHub at ${this.settings.managerUrl}. Start it with solidctl start:dev --agenthub, or check --manager-url.`);
+      throw new Error(`Cannot reach AgentHub at ${this.settings.managerUrl}. Start it with solidctl start:dev --agent, or check --manager-url.`);
     }
     if (!response.ok) {
       const messages: Record<number, string> = {

@@ -282,7 +282,7 @@ solidctl info
 
 ### `start:dev`
 
-Starts the consuming-project API and UI, the standalone MCP server, and the AgentHub manager in one supervised terminal session with merged logs by default.
+Starts the consuming-project API and UI and the AgentHub manager in one supervised terminal session with merged logs by default.
 
 ```bash
 solidctl start:dev
@@ -292,8 +292,8 @@ Limit the session to specific services, or pass namespaced AgentHub options:
 
 ```bash
 solidctl start:dev --api --ui
-solidctl start:dev --agenthub
-solidctl start:dev --agenthub-local --agenthub-port 9002 --agenthub-env AGENT_HUB_SEARXNG_AUTOSTART=1
+solidctl start:dev --agent
+solidctl start:dev --agent-local --agent-port 9002 --agent-env AGENT_HUB_SEARXNG_AUTOSTART=1
 ```
 
 AgentHub starts after the API port is listening. Missing `DATABASE_URL` or `SOLIDX_API_BASE_URL` (or `BASE_URL`) is a hard failure. If the AgentHub runtime cannot be installed, `start:dev` continues with the other services and prints a warning.
@@ -350,7 +350,7 @@ Startup loads project `.env` and `solid-api/.env` files, preserving shell enviro
 
 The selected port is passed both to the manager listener and worker callback environment. Advertised MCP URLs default to that listener's port, with wildcard bind addresses advertised as loopback; an explicit `AGENT_HUB_MCP_PUBLIC_URL` is preserved. Configure a reachable public URL for remote clients/workers. MCP remains opt-in through `AGENT_HUB_MCP_ENABLED=true` with `APP_ENCRYPTION_KEY`.
 
-`solidctl start:dev --agenthub` remains available for integrated supervision alongside API/UI services; its existing namespaced flags (`--agenthub-port`, `--agenthub-host`, `--agenthub-local`, `--agenthub-log-level`, `--agenthub-env`) remain supported. The old `solidctl agenthub` command prints migration guidance only.
+`solidctl start:dev --agent` remains available for integrated supervision alongside API/UI services; its existing namespaced flags (`--agent-port`, `--agent-host`, `--agent-local`, `--agent-log-level`, `--agent-env`) remain supported. The old `solidctl agenthub` command prints migration guidance only.
 
 ### Agent installation, status and logs
 
@@ -441,15 +441,14 @@ BSL-1.1 © [Logicloop](https://logicloop.io)
 
 ## Development services
 
-`solidctl start:dev` starts API, UI, AgentHub and MCP using published runtimes.
-Select individual services with `--api`, `--ui`, `--agenthub` or `--mcp`.
-Use `--agenthub-local` or `--mcp-local` to select the respective local checkout.
-The published and local selectors for the same service are mutually exclusive.
+`solidctl start:dev` starts the API, UI and AgentHub using published runtimes.
+Select individual services with `--api`, `--ui` or `--agent`.
+Use `--agent-local` to select the local runtime checkout.
 
 ```bash
-solidctl start:dev --ui --api --agenthub-local --mcp-local
-solidctl start:dev --mcp-local --mcp-port 9100 --mcp-host 127.0.0.1
+solidctl start:dev --ui --api --agent-local
+solidctl agent install
 ```
 
-MCP defaults to port 9000 and host 0.0.0.0. The standalone `agent` and `mcp`
-CLI commands have been removed.
+AgentHub exposes each active agent through its MCP bridge. The development
+supervisor no longer starts the standalone MCP server.

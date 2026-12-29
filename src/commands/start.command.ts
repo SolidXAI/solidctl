@@ -67,31 +67,19 @@ export type StartOptions = {
   plain?: boolean;
   ui?: boolean;
   mcp?: boolean;
-  mcpLocal?: boolean;
-  mcpPort?: string;
-  mcpHost?: string;
-  agenthub?: boolean;
-  agenthubPort?: string;
-  agenthubHost?: string;
-  agenthubLocal?: boolean;
-  agenthubLogLevel?: string;
-  agenthubEnv?: string[];
+  agent?: boolean;
+  agentPort?: string;
+  agentHost?: string;
+  agentLocal?: boolean;
+  agentLogLevel?: string;
+  agentEnv?: string[];
 };
 
 export function validateStartSelectors(options: StartOptions): void {
-  if (options.agenthub && options.agenthubLocal) {
-    throw new Error('Use either --agenthub or --agenthub-local, not both.');
+  if (options.agent && options.agentLocal) {
+    throw new Error('Use either --agent or --agent-local, not both.');
   }
-  if (options.mcp && options.mcpLocal) {
-    throw new Error('Use either --mcp or --mcp-local, not both.');
-  }
-  if (options.mcpPort !== undefined &&
-      (!/^\d+$/.test(options.mcpPort) || Number(options.mcpPort) < 1 || Number(options.mcpPort) > 65535)) {
-    throw new Error('--mcp-port must be an integer between 1 and 65535.');
-  }
-  if (options.mcpHost !== undefined && !options.mcpHost.trim()) {
-    throw new Error('--mcp-host must not be empty.');
-  }
+
 }
 
 export function resolveStartServices(
@@ -101,8 +89,8 @@ export function resolveStartServices(
   const selected: StartServiceName[] = [];
   if (options.api) selected.push('api');
   if (options.ui) selected.push('ui');
-  if (features.supportsMcp && (options.mcp || options.mcpLocal)) selected.push('mcp');
-  if (features.supportsAgentHub && (options.agenthub || options.agenthubLocal)) selected.push('agenthub');
+  if (features.supportsMcp && options.mcp) selected.push('mcp');
+  if (features.supportsAgentHub && (options.agent || options.agentLocal)) selected.push('agenthub');
   if (selected.length) {
     return selected;
   }
@@ -136,7 +124,7 @@ export class StartSupervisor {
   private readonly npmCommand: string;
   private readonly startOptions: StartOptions;
   private mcpPort: string;
-  private agenthubPort: string;
+  private agentPort: string;
   private mcpLaunchConfig: McpLaunchConfig | null = null;
   private mcpActivationStarted = false;
   private agenthubLaunchConfig: AgentHubLaunchConfig | null = null;
@@ -164,8 +152,8 @@ export class StartSupervisor {
     this.activeServices = resolveStartServices(options, features);
     this.apiPort = this.resolveApiPort();
     this.uiPort = this.resolveUiPort();
-    this.mcpPort = options.mcpPort ?? MCP_DEFAULT_OPTIONS.port;
-    this.agenthubPort = options.agenthubPort ?? AGENT_HUB_DEFAULT_PORT;
+    this.mcpPort = MCP_DEFAULT_OPTIONS.port;
+    this.agentPort = options.agentPort ?? AGENT_HUB_DEFAULT_PORT;
 
     this.serviceConfigs = {
       api: {
@@ -276,7 +264,7 @@ export class StartSupervisor {
     }
 
     if (this.activeServices.includes('agenthub')) {
-      ports.agenthub = this.agenthubPort;
+      ports.agenthub = this.agentPort;
     }
 
     const conflict = validateDevPortAssignments(ports);
@@ -288,7 +276,7 @@ export class StartSupervisor {
   /** A taken port must abort before anything starts or any client is switched. */
   private async assertMcpPortAvailable() {
     const state = await inspectMcpPort(
-      this.startOptions.mcpHost ?? MCP_DEFAULT_OPTIONS.host,
+      MCP_DEFAULT_OPTIONS.host,
       this.mcpPort,
       this.projectRoot,
     );
@@ -310,7 +298,7 @@ export class StartSupervisor {
     };
     void activateMcpForRuntime({
       projectRoot: this.projectRoot,
-      bindHost: argValue('--host', this.startOptions.mcpHost ?? MCP_DEFAULT_OPTIONS.host),
+      bindHost: argValue('--host', MCP_DEFAULT_OPTIONS.host),
       port: this.mcpPort,
       mountPath: argValue('--mount-path', MCP_DEFAULT_OPTIONS.mountPath),
       log: (message) => this.printStatus(message),
@@ -323,7 +311,7 @@ export class StartSupervisor {
 
     try {
       this.mcpLaunchConfig = await resolveMcpLaunchConfig(
-        { ...MCP_DEFAULT_OPTIONS, port: this.mcpPort, host: this.startOptions.mcpHost ?? MCP_DEFAULT_OPTIONS.host, local: this.startOptions.mcpLocal },
+        { ...MCP_DEFAULT_OPTIONS, port: this.mcpPort, host: MCP_DEFAULT_OPTIONS.host },
         this.projectRoot,
       );
       this.mcpPort = this.mcpLaunchConfig.args[
@@ -349,22 +337,22 @@ export class StartSupervisor {
    */
   private async prepareAgentHub() {
     const logLevel = parseAgentHubLogLevel(
-      this.startOptions.agenthubLogLevel,
-      '--agenthub-log-level',
+      this.startOptions.agentLogLevel,
+      '--agent-log-level',
     );
-    parseEnvAssignments(this.startOptions.agenthubEnv, '--agenthub-env');
+    parseEnvAssignments(this.startOptions.agentEnv, '--agent-env');
     this.printStatus('Preparing AgentHub manager');
     try {
       this.agenthubLaunchConfig = await resolveAgentHubLaunchConfig(this.projectRoot, {
-        port: this.agenthubPort,
-        host: this.startOptions.agenthubHost,
-        local: this.startOptions.agenthubLocal,
-        env: this.startOptions.agenthubEnv,
+        port: this.agentPort,
+        host: this.startOptions.agentHost,
+        local: this.startOptions.agentLocal,
+        env: this.startOptions.agentEnv,
         logLevel,
       });
-      this.agenthubPort = this.agenthubLaunchConfig.port;
+      this.agentPort = this.agenthubLaunchConfig.port;
       this.printStatus(
-        `AgentHub config resolved (solidx-agenthub-runtime v${getAgentHubVersion(this.agenthubLaunchConfig.command)}, port ${this.agenthubPort})`,
+        `AgentHub config resolved (solidx-agenthub-runtime v${getAgentHubVersion(this.agenthubLaunchConfig.command)}, port ${this.agentPort})`,
       );
     } catch (error) {
       if (this.shuttingDown) {
@@ -565,7 +553,7 @@ export class StartSupervisor {
     }
 
     if (this.activeServices.includes('agenthub')) {
-      serviceSegments.push(`Hub (h restart, :${this.agenthubPort})`);
+      serviceSegments.push(`Hub (h restart, :${this.agentPort})`);
     }
 
     if (this.activeServices.length > 1) {
@@ -959,36 +947,31 @@ export function registerStartCommand(program: Command) {
 
     if (features.supportsMcp) {
       command.option('--mcp', 'Supervise the published MCP server');
-      if (features.supportsAgentHub) {
-        command
-          .option('--mcp-local', 'Supervise MCP from local agent source')
-          .option('--mcp-port <port>', 'MCP server port', MCP_DEFAULT_OPTIONS.port)
-          .option('--mcp-host <host>', 'MCP server bind host', MCP_DEFAULT_OPTIONS.host);
-      }
+
     }
 
     if (features.supportsAgentHub) {
       command
-        .option('--agenthub', 'Only supervise the AgentHub manager')
+        .option('--agent', 'Only supervise the AgentHub manager')
         .option(
-          '--agenthub-port <port>',
+          '--agent-port <port>',
           'AgentHub manager port',
           AGENT_HUB_DEFAULT_PORT,
         )
         .option(
-          '--agenthub-host <host>',
+          '--agent-host <host>',
           'AgentHub manager bind host (default: AGENT_HUB_MANAGER_BIND_HOST or 127.0.0.1)',
         )
         .option(
-          '--agenthub-local',
+          '--agent-local',
           'Install AgentHub from AGENT_HUB_RUNTIME_PATH in editable mode',
         )
         .option(
-          '--agenthub-log-level <level>',
+          '--agent-log-level <level>',
           'AgentHub logging verbosity: CRITICAL, ERROR, WARNING, INFO, or DEBUG',
         )
         .option(
-          '--agenthub-env <KEY=VALUE>',
+          '--agent-env <KEY=VALUE>',
           'Pass an environment variable to AgentHub (repeatable). Set AGENT_HUB_SEARXNG_AUTOSTART=1 to start SearXNG with AgentHub (Docker required)',
           (value, previous: string[] = []) => [...previous, value],
           [],
@@ -1000,7 +983,7 @@ export function registerStartCommand(program: Command) {
         'after',
         '\nSearXNG is the default web search provider. Automatic container startup is disabled by default.\n' +
         'Enable it for this run with\n' +
-        '  solidctl start:dev --agenthub --agenthub-env AGENT_HUB_SEARXNG_AUTOSTART=1\n' +
+        '  solidctl start:dev --agent --agent-env AGENT_HUB_SEARXNG_AUTOSTART=1\n' +
         'Or set AGENT_HUB_SEARXNG_AUTOSTART=1 in the project .env file. Docker must be running.\n',
       );
     }
@@ -1010,9 +993,9 @@ export function registerStartCommand(program: Command) {
         if (features.supportsAgentHub) validateStartSelectors(options);
 
         if (features.supportsAgentHub) {
-          parseAgentHubPort(options.agenthubPort ?? AGENT_HUB_DEFAULT_PORT, '--agenthub-port');
-          parseAgentHubLogLevel(options.agenthubLogLevel, '--agenthub-log-level');
-          parseEnvAssignments(options.agenthubEnv, '--agenthub-env');
+          parseAgentHubPort(options.agentPort ?? AGENT_HUB_DEFAULT_PORT, '--agent-port');
+          parseAgentHubLogLevel(options.agentLogLevel, '--agent-log-level');
+          parseEnvAssignments(options.agentEnv, '--agent-env');
         }
 
         const activeServices = resolveStartServices(options, features);
@@ -1033,9 +1016,9 @@ export function registerStartCommand(program: Command) {
 
   registerSupervisorCommand(
     'start:dev',
-    'Start solid-api, solid-ui, MCP, and AgentHub dev processes in a single supervisor',
+    'Start solid-api, solid-ui, and AgentHub dev processes in a single supervisor',
     DEV_SERVICE_SCRIPTS,
-    { supportsMcp: true, supportsAgentHub: true },
+    { supportsAgentHub: true },
   );
 
   registerSupervisorCommand(

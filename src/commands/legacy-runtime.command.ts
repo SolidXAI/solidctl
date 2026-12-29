@@ -8,12 +8,12 @@ export function legacyRuntimeMessage(kind: 'agent' | 'mcp' | 'agenthub', args: s
     replacement = 'solidctl agent start';
   } else if (kind === 'agent') {
     replacement = subcommand === 'start'
-      ? 'solidctl start:dev --agenthub --mcp'
+      ? 'solidctl start:dev --agent'
       : subcommand === 'run'
-        ? 'solidctl start:dev --agenthub'
-        : 'solidctl start:dev --agenthub';
+        ? 'solidctl start:dev --agent'
+        : 'solidctl start:dev --agent';
   } else {
-    replacement = 'solidctl start:dev --mcp';
+    replacement = 'solidctl agent start';
   }
 
   const lines = [
@@ -21,7 +21,7 @@ export function legacyRuntimeMessage(kind: 'agent' | 'mcp' | 'agenthub', args: s
     `Use ${replacement} instead.`,
   ];
   if (kind === 'agent' && subcommand === 'start') {
-    lines.push('AgentHub provides the current runtime. Add --agenthub-local to use its local checkout.');
+    lines.push('AgentHub provides the current runtime. Add --agent-local to use its local checkout.');
   }
   if (kind === 'agent' && subcommand === 'run') {
     lines.push('Submit the task through AgentHub after starting it. There is no direct CLI equivalent for agent run.');
@@ -35,7 +35,7 @@ export function legacyRuntimeMessage(kind: 'agent' | 'mcp' | 'agenthub', args: s
     lines.push('Supported commands: up, down, status and logs; --local and repeatable --env are retained.');
   }
   if (kind === 'mcp' && args.includes('--local')) {
-    lines[1] = 'Use solidctl start:dev --mcp-local instead.';
+    lines[1] = 'Use solidctl start:dev --agent-local instead.';
   }
   if (kind === 'mcp' && subcommand === 'install') {
     lines[1] = 'Use solidctl agent install instead (defaults to ozzy).';
