@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.53-beta.15] - 2026-12-29
+
+### Added
+
+- add agent command functionality and tests
+
 ## [Unreleased]
 
 ### Added
