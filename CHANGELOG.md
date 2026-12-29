@@ -6,6 +6,12 @@
 
 - implement Ozzy migration and legacy cleanup for agent installations
 
+## [0.1.53-beta.16] - 2026-12-29
+
+### Added
+
+- implement Ozzy migration and legacy cleanup for agent installations
+
 ## [0.1.53-beta.15] - 2026-12-29
 
 ### Added
