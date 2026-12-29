@@ -24,6 +24,10 @@ export interface McpRegistration {
   url: string;
   apiKey: string;
   projectRoot?: string;
+  kind?: 'agent';
+  agentId?: number;
+  agentName?: string;
+  managerUrl?: string;
 }
 
 /**
@@ -47,6 +51,8 @@ export interface ReconcileInput {
   knownNames: ReadonlySet<string>;
   archived: Record<string, ArchivedEntry>;
   platform: NodeJS.Platform;
+  deactivateOthers?: boolean;
+  protectedNames?: ReadonlySet<string>;
 }
 
 export interface ReconcileOutput {
@@ -189,6 +195,10 @@ export function reconcileJsonClient(
       next[name] = targetEntry ?? entry;
       continue;
     }
+    if (input.deactivateOthers === false || input.protectedNames?.has(name)) {
+      next[name] = entry;
+      continue;
+    }
     const facts = codec.facts(name, entry);
     const ownership = classifyEntry(facts, input.knownNames, input.target.url);
     if (ownership === 'managed') {
@@ -324,7 +334,7 @@ export function reconcileCodexClient(input: ReconcileInput): ReconcileOutput {
   const actions: ClientAction[] = [];
 
   for (const server of servers) {
-    if (server.name === targetName) continue;
+    if (server.name === targetName || input.deactivateOthers === false || input.protectedNames?.has(server.name)) continue;
     const facts: EntryFacts = {
       name: server.name,
       url: server.url,

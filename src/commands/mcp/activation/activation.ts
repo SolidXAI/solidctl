@@ -33,6 +33,7 @@ export interface ActivationRequest {
   appData?: string;
   /** rewrite client files even when nothing changed */
   force?: boolean;
+  deactivateOthers?: boolean;
   /**
    * Skip all writes when the target would not end up active in any client.
    * Runtime activation uses this so starting an unregistered project does
@@ -123,6 +124,8 @@ function planClient(
       knownNames: knownServerNames(registry),
       archived: registry.archived[client] ?? {},
       platform: env.platform,
+      deactivateOthers: req.deactivateOthers,
+      protectedNames: new Set(Object.keys(registry.agents ?? {})),
     });
     const forced = Boolean(req.force) && out.targetActive && out.after !== null;
     return {
@@ -304,6 +307,17 @@ export async function activateMcpRegistration(
       for (const plan of plans) {
         if (plan.targetActive && plan.status !== 'error')
           delete registry.archived[plan.client]?.[req.target.serverName];
+      }
+      if (req.target.kind === 'agent') {
+        const activeIn = plans.filter(p => p.targetActive && p.status !== 'error').map(p => p.client);
+        const previous = registry.agents?.[req.target.serverName];
+        (registry.agents ??= {})[req.target.serverName] = {
+          serverName: req.target.serverName, url: req.target.url,
+          agentId: req.target.agentId!, agentName: req.target.agentName!, managerUrl: req.target.managerUrl!,
+          clients: [...new Set([...(previous?.clients ?? []), ...activeIn])], updatedAt: now,
+        };
+        saveRegistry(env.homeDir, registry);
+        return { clients: plans, applied: true, dryRun: false, hadError: plans.some(p => p.status === 'error') };
       }
       const previous = registry.projects[req.target.projectName];
       const activeIn = plans

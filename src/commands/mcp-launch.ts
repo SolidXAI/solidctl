@@ -32,17 +32,17 @@ export const MCP_DEFAULT_OPTIONS: McpOptions = {
  * If SOLID_CORE_DB_TYPE is set to "mssql", the URL is built for
  * SQL Server using mssql+pyodbc. Otherwise it defaults to PostgreSQL.
  */
-function resolveDatabaseUrl(): string | undefined {
-  if (process.env.DATABASE_URL) {
-    return normalizeDatabaseUrl(process.env.DATABASE_URL);
+function resolveDatabaseUrl(env: NodeJS.ProcessEnv): string | undefined {
+  if (env.DATABASE_URL) {
+    return normalizeDatabaseUrl(env.DATABASE_URL);
   }
 
-  const host = process.env.DEFAULT_DATABASE_HOST;
-  const port = process.env.DEFAULT_DATABASE_PORT;
-  const user = process.env.DEFAULT_DATABASE_USER;
-  const password = process.env.DEFAULT_DATABASE_PASSWORD;
-  const name = process.env.DEFAULT_DATABASE_NAME;
-  const dbType = (process.env.SOLID_CORE_DB_TYPE || 'postgres').toLowerCase();
+  const host = env.DEFAULT_DATABASE_HOST;
+  const port = env.DEFAULT_DATABASE_PORT;
+  const user = env.DEFAULT_DATABASE_USER;
+  const password = env.DEFAULT_DATABASE_PASSWORD;
+  const name = env.DEFAULT_DATABASE_NAME;
+  const dbType = (env.SOLID_CORE_DB_TYPE || 'postgres').toLowerCase();
 
   if (!host || !port || !user || !name) return undefined;
 
@@ -69,24 +69,26 @@ function resolveDatabaseUrl(): string | undefined {
  */
 export function buildBridgedEnv(
   projectRoot = process.cwd(),
+  overrides: Record<string, string> = {},
 ): Record<string, string> {
   loadDotenv({ path: path.join(projectRoot, 'solid-api', '.env') });
 
-  const databaseUrl = resolveDatabaseUrl();
+  const env = { ...process.env, ...overrides };
+  const databaseUrl = resolveDatabaseUrl(env);
 
   return {
-    ...(process.env as Record<string, string>),
+    ...(env as Record<string, string>),
     SOLIDX_PROJECT_ROOT: projectRoot,
     ...(databaseUrl ? { DATABASE_URL: databaseUrl } : {}),
-    ...(process.env.BASE_URL ? { BASE_URL: process.env.BASE_URL } : {}),
-    ...((process.env.SOLIDX_API_BASE_URL || process.env.BASE_URL)
-      ? { SOLIDX_API_BASE_URL: process.env.SOLIDX_API_BASE_URL || process.env.BASE_URL }
+    ...(env.BASE_URL ? { BASE_URL: env.BASE_URL } : {}),
+    ...((env.SOLIDX_API_BASE_URL || env.BASE_URL)
+      ? { SOLIDX_API_BASE_URL: env.SOLIDX_API_BASE_URL || env.BASE_URL }
       : {}),
-    ...(process.env.FRONTEND_BASE_URL
-      ? { FRONTEND_BASE_URL: process.env.FRONTEND_BASE_URL }
+    ...(env.FRONTEND_BASE_URL
+      ? { FRONTEND_BASE_URL: env.FRONTEND_BASE_URL }
       : {}),
-    ...(process.env.APP_ENCRYPTION_KEY
-      ? { APP_ENCRYPTION_KEY: process.env.APP_ENCRYPTION_KEY }
+    ...(env.APP_ENCRYPTION_KEY
+      ? { APP_ENCRYPTION_KEY: env.APP_ENCRYPTION_KEY }
       : {}),
   };
 }

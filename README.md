@@ -317,51 +317,80 @@ This command validates that both `solid-api/package.json` and `solid-ui/package.
 
 ---
 
-### AgentHub and SearXNG
+### AgentHub manager startup
 
-Use `start:dev` to supervise AgentHub. Run from the SolidX project root.
+`solidctl agent start` starts the shared AgentHub runtime manager for all configured agents. Run from the SolidX project root (containing `solid-api/package.json` and `solid-ui/package.json`). It uses foreground supervision, with `q` to quit, `c` to clear, `r` to restart, and Ctrl+C for shutdown. `--plain` disables interactive controls.
 
 ```bash
-# Published runtime only
-solidctl start:dev --agenthub
+# Published runtime (installed automatically when missing)
+solidctl agent start
 
-# Local runtime only
+# Local editable runtime
 export AGENT_HUB_RUNTIME_PATH=/path/to/agent-hub-runtime
-solidctl start:dev --agenthub-local
+solidctl agent start --local
 
-# Bind address, port, logging and environment overrides
-solidctl start:dev --agenthub-local --agenthub-host 127.0.0.1 --agenthub-port 9002 --agenthub-log-level DEBUG --agenthub-env AGENT_HUB_WORKERS=2
+# Manager listener, logs and repeatable environment overrides
+solidctl agent start --local --port 9002 --host 127.0.0.1 --log-level DEBUG --env AGENT_HUB_WORKERS=2
+solidctl agent start --env AGENT_HUB_MCP_ENABLED=true
+solidctl agent start --local --env AGENT_HUB_SEARXNG_AUTOSTART=1
 ```
 
-`--agenthub-env KEY=VALUE` is repeatable. AgentHub requires database and API
-settings. Use `--agenthub` for published or `--agenthub-local` for local source.
-Add `--api`, `--ui` and `--mcp` or `--mcp-local` to select other services.
+| Flag | Default / purpose |
+|---|---|
+| `-p, --port <port>` | Manager port, `9001` |
+| `-H, --host <host>` | Bind address from `AGENT_HUB_MANAGER_BIND_HOST`, otherwise `127.0.0.1` |
+| `--local` | Use the checkout in `AGENT_HUB_RUNTIME_PATH` |
+| `-l, --log-level <level>` | `CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG`; environment or `INFO` |
+| `--env <KEY=VALUE>` | Repeatable runtime environment overrides |
+| `--plain` | Logs without interactive terminal controls |
 
-The legacy `solidctl agenthub` command prints migration guidance.
+Manager startup has no `--agent-id` or `--agent-name`: those selectors apply to `agent install`, `info` and `logs`, which default to Ozzy. There is no `agent process` command.
+
+Startup loads project `.env` and `solid-api/.env` files, preserving shell environment values, then applies `--env` before deriving/validating database and API settings. Explicit `--host` and `--log-level` override environment settings. `DATABASE_URL` and `SOLIDX_API_BASE_URL` (or their existing individual database variables and `BASE_URL` fallbacks) are required. Runtime discovery, published-version update checks, local editable installation and SQL Server/MySQL driver installation reuse the existing AgentHub helpers.
+
+The selected port is passed both to the manager listener and worker callback environment. Advertised MCP URLs default to that listener's port, with wildcard bind addresses advertised as loopback; an explicit `AGENT_HUB_MCP_PUBLIC_URL` is preserved. Configure a reachable public URL for remote clients/workers. MCP remains opt-in through `AGENT_HUB_MCP_ENABLED=true` with `APP_ENCRYPTION_KEY`.
+
+`solidctl start:dev --agenthub` remains available for integrated supervision alongside API/UI services; its existing namespaced flags (`--agenthub-port`, `--agenthub-host`, `--agenthub-local`, `--agenthub-log-level`, `--agenthub-env`) remain supported. The old `solidctl agenthub` command prints migration guidance only.
+
+### Agent installation, status and logs
+
+All three commands default to `ozzy`. Use exactly one of `--agent-id <id>` or `--agent-name <name>` to select another agent.
+
+```bash
+solidctl agent install
+solidctl agent install --agent-name reviewer --clients codex,cursor
+solidctl agent install --agent-id 7 --dry-run
+solidctl agent info
+solidctl agent info --agent-name reviewer --json
+solidctl agent logs
+solidctl agent logs --tail 1000
+solidctl agent logs --tail 100f
+solidctl agent logs --agent-id 7 --tail 100 --follow
+```
+
+Start an updated AgentHub runtime before using these commands. The default manager URL is `http://127.0.0.1:9001`; override it with `--manager-url` or `AGENT_HUB_URL`. `AGENT_HUB_MCP_PUBLIC_URL`, `AGENT_HUB_MANAGER_URL` and `AGENT_HUB_MANAGER_PORT` are also respected. Project `.env` and `solid-api/.env` files are loaded without overriding environment values.
+
+Credentials come from `--api-key`, `AGENT_HUB_API_KEY`, `SOLIDX_API_KEY`, or the consuming project's `~/.solidx/<project>/mcp.json`. Use `--project` when running outside that project. Installation requires the agent to be active, the caller to have one of its roles, and the MCP bridge to be enabled with `AGENT_HUB_MCP_ENABLED=true` and `APP_ENCRYPTION_KEY`. `info` and `logs` require AgentHub admin access because they expose operational details and logs across users.
+
+`install` adds a separate entry named `solidx-<project>-<agent>-agent` to detected Claude Code, Cursor, Codex and Claude Desktop configurations. `--clients` (or `--agents`) restricts the clients; `--name` overrides the entry name; `--dry-run` previews; `--force` rewrites unchanged entries. Existing registrations stay active. The same backup, atomic-write and file-lock mechanism used by the former MCP installer is retained. Agent registrations are stored separately under `agents` in `~/.solidx/mcp-registry.json`; they are not switched off when another standalone project starts. Restart/reload clients after installation.
+
+`info` is read-only and never starts a worker. It shows whether a ready/draining process is reported, stale heartbeats, worker listener and public URLs, MCP URLs, configured runner and pool limits, models, tool/skill counts, job/session counts and up to 50 processes (live workers first). An idle agent can have zero workers and still be available for on-demand MCP startup.
+
+`logs` prints the last 100 lines per process by default. `--tail` alone also means 100; append `f` or use `--follow` to poll until Ctrl+C. Tails accept 1–10000 lines; follow mode de-duplicates entries and picks up new workers. If a burst exceeds the retained polling window, a gap notice is printed. Up to the 20 latest processes are included. Local logs are captured for newly launched workers in `~/.agenthub/logs` (`AGENT_HUB_LOG_DIR` overrides it), with five files of approximately 1 MiB per worker and owner-only file permissions. Existing workers must be restarted to enable local retention. Docker uses container logs, which disappear when auto-removed containers exit. ECS requires the `awslogs` driver with a stream prefix, plus manager permissions for `ecs:DescribeTasks`, `ecs:DescribeTaskDefinition` and `logs:GetLogEvents`; historical logs also require ECS task metadata to remain available. Unavailable sources are reported per process.
 
 ### SearXNG
 
-Docker is required for local SearXNG. Start it automatically with AgentHub.
+Docker is required. These commands manage the local, machine-wide search container and can be run outside a SolidX project:
 
 ```bash
-solidctl start:dev --agenthub-local --agenthub-env AGENT_HUB_SEARXNG_AUTOSTART=1
+solidctl agent searxng up
+solidctl agent searxng up --local --wait 60 --env AGENT_HUB_SEARXNG_PORT=8899
+solidctl agent searxng status --local
+solidctl agent searxng logs --local --tail 200
+solidctl agent searxng down --local
 ```
 
-For individual container operations, use the runtime CLI directly. With the
-local checkout installed, run
-
-```bash
-"$AGENT_HUB_RUNTIME_PATH/.venv/bin/agenthub-runtime" searxng up
-"$AGENT_HUB_RUNTIME_PATH/.venv/bin/agenthub-runtime" searxng status
-"$AGENT_HUB_RUNTIME_PATH/.venv/bin/agenthub-runtime" searxng logs --tail 200
-"$AGENT_HUB_RUNTIME_PATH/.venv/bin/agenthub-runtime" searxng down
-```
-
-For a published installation, use `~/.solidx/agenthub-venv/bin/agenthub-runtime`
-in place of the local executable on macOS/Linux. SearXNG settings can be passed
-through environment variables such as `AGENT_HUB_SEARXNG_PORT`.
-
----
+Every subcommand accepts `--local` and repeatable `--env`. `up` waits up to 60 seconds by default (`--wait 0` skips the health wait); `logs` defaults to `--tail 100`. `status` exits nonzero if unhealthy. `down` removes the container while retaining settings. Older runtimes without SearXNG commands produce an upgrade hint. To start SearXNG along with the manager, use `solidctl agent start --env AGENT_HUB_SEARXNG_AUTOSTART=1`.
 
 ## Project structure
 

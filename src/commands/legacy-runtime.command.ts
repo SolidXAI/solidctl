@@ -5,7 +5,7 @@ export function legacyRuntimeMessage(kind: 'agent' | 'mcp' | 'agenthub', args: s
   const subcommand = args.find((arg) => !arg.startsWith('-'));
   let replacement: string;
   if (kind === 'agenthub') {
-    replacement = 'solidctl start:dev --agenthub';
+    replacement = 'solidctl agent start';
   } else if (kind === 'agent') {
     replacement = subcommand === 'start'
       ? 'solidctl start:dev --agenthub --mcp'
@@ -27,27 +27,28 @@ export function legacyRuntimeMessage(kind: 'agent' | 'mcp' | 'agenthub', args: s
     lines.push('Submit the task through AgentHub after starting it. There is no direct CLI equivalent for agent run.');
   }
   if (kind === 'agenthub' && subcommand === 'start') {
-    if (args.includes('--local')) lines[1] = 'Use solidctl start:dev --agenthub-local instead.';
-    lines.push('Map --port, --host, --log-level and --env to --agenthub-port, --agenthub-host, --agenthub-log-level and --agenthub-env.');
+    if (args.includes('--local')) lines[1] = 'Use solidctl agent start --local instead.';
+    lines.push('The manager options --port, --host, --log-level, --env and --plain are supported by solidctl agent start.');
   }
   if (kind === 'agenthub' && subcommand === 'searxng') {
-    lines[1] = 'To start SearXNG with AgentHub, use solidctl start:dev --agenthub --agenthub-env AGENT_HUB_SEARXNG_AUTOSTART=1.';
-    lines.push('For up, down, status and logs, use agenthub-runtime searxng <command> directly.');
+    lines[1] = 'Use solidctl agent searxng <command> instead.';
+    lines.push('Supported commands: up, down, status and logs; --local and repeatable --env are retained.');
   }
   if (kind === 'mcp' && args.includes('--local')) {
     lines[1] = 'Use solidctl start:dev --mcp-local instead.';
   }
   if (kind === 'mcp' && subcommand === 'install') {
-    lines.push('MCP client configuration is activated automatically when the server starts.');
+    lines[1] = 'Use solidctl agent install instead (defaults to ozzy).';
+    lines.push('Start AgentHub with solidctl agent start before installing its agent in MCP clients.');
   }
   if (args.some((arg) => arg.startsWith('-') && arg !== '--help' && arg !== '-h')) {
-    lines.push('Legacy options are not forwarded. See solidctl start:dev --help for supported options.');
+    lines.push(kind === 'agenthub' ? 'Legacy options are not forwarded. See solidctl agent start --help or solidctl agent searxng --help.' : 'Legacy options are not forwarded. See solidctl start:dev --help for supported options.');
   }
   return lines.join('\n');
 }
 
 export function registerLegacyRuntimeCommands(program: Command): void {
-  for (const kind of ['agent', 'mcp', 'agenthub'] as const) {
+  for (const kind of ['mcp', 'agenthub'] as const) {
     const command = program.command(kind)
       .description('Legacy command — see start:dev')
       .helpOption(false)

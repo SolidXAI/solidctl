@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `solidctl agent start` starts the shared AgentHub runtime manager with the retained port/host/local/log-level/env/plain options and foreground controls. Agent selectors are rejected. SearXNG up/down/status/logs commands are available under `solidctl agent searxng`; `agenthub` remains retired. Runtime settings supplied via `--env` are validated after overrides, and default MCP/worker callback URLs follow the selected manager port.
+
+- `solidctl agent install`, `info`, and `logs`, selecting AgentHub agents by ID or unique name and defaulting to Ozzy. Agent MCP entries coexist with each other and standalone project registrations. Log tails accept `100f` or `--follow`; operational summaries include runner configuration, process URLs, health and session counts.
+
 ## [0.1.53-beta.14] - 2026-12-26
 
 ### Changed

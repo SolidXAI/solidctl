@@ -315,7 +315,7 @@ export function resolveRuntimeRegistration(opts: {
   if (!apiKey) {
     return {
       ok: false,
-      reason: `No API key at ~/.solidx/${projectName}/mcp.json, so MCP clients were not switched. Run \`solidctl mcp install\` in this project.`,
+      reason: `No API key at ~/.solidx/${projectName}/mcp.json, so MCP clients were not switched. Run \`solidctl seed\` in this project.`,
     };
   }
   const probeUrl = clientFacingUrl(opts.bindHost, opts.port, opts.mountPath);
@@ -397,7 +397,7 @@ export async function activateMcpForRuntime(
     const auth = await probeMcpAuth(resolved.probeUrl, registration.apiKey);
     if (auth.result === 'invalid-key') {
       log(
-        `The API key in ~/.solidx/${registration.projectName}/mcp.json was rejected by this project's MCP server, so MCP clients were not switched. Re-run \`solidctl mcp install --api-key <key>\` with a key from this project.`,
+        `The API key in ~/.solidx/${registration.projectName}/mcp.json was rejected by this project's MCP server, so MCP clients were not switched. Update the saved key with a key from this project, or run solidctl seed, then restart.`,
       );
       return 'failed';
     }
@@ -428,7 +428,7 @@ export async function activateMcpForRuntime(
     });
     if (result.notRegistered) {
       log(
-        `${registration.serverName} is not configured in any MCP client. Run \`solidctl mcp install\` to add it.`,
+        `${registration.serverName} is not configured in any MCP client. Run \`solidctl agent install\` to install an AgentHub agent (defaults to ozzy).`,
       );
       return 'skipped';
     }

@@ -413,7 +413,7 @@ describe('activateMcpForRuntime', () => {
     });
     expect(outcome).toBe('skipped');
     expect(Object.keys(readCursor(home))).toEqual(['solidx-proj-b-mcp']);
-    expect(logs.join('\n')).toMatch(/solidctl mcp install/);
+    expect(logs.join('\n')).toMatch(/solidctl agent install/);
   });
 });
 

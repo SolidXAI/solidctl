@@ -44,9 +44,9 @@ export function parseEnvAssignments(assignments: string[] = [], flag = '--env'):
   }, {});
 }
 
-export function buildAgentHubEnv(projectRoot: string, host?: string): Record<string, string> {
+export function buildAgentHubEnv(projectRoot: string, host?: string, overrides: Record<string, string> = {}): Record<string, string> {
   loadDotenv({ path: path.join(projectRoot, '.env'), quiet: true });
-  const env = buildBridgedEnv(projectRoot);
+  const env = buildBridgedEnv(projectRoot, overrides);
   env.SOLIDX_API_BASE_URL ||= env.BASE_URL;
   env.AGENT_HUB_MANAGER_BIND_HOST = host || env.AGENT_HUB_MANAGER_BIND_HOST || '127.0.0.1';
   const missing = ['DATABASE_URL', 'SOLIDX_API_BASE_URL'].filter((key) => !env[key]);
@@ -86,9 +86,9 @@ export function assembleAgentHubEnv(
   projectRoot: string,
   options: { host?: string; env?: string[]; logLevel?: string } = {},
 ): Record<string, string> {
+  const overrides = parseEnvAssignments(options.env);
   applyAgentHubRuntimeLogLevel();
-  const env = buildAgentHubEnv(projectRoot, options.host);
-  Object.assign(env, parseEnvAssignments(options.env));
+  const env = buildAgentHubEnv(projectRoot, options.host, overrides);
   if (options.logLevel) env.AGENT_HUB_LOG_LEVEL = options.logLevel;
   return env;
 }
@@ -119,11 +119,19 @@ export async function resolveAgentHubLaunchConfig(
   projectRoot: string,
   options: { port: string; host?: string; local?: boolean; env?: string[]; logLevel?: string },
 ): Promise<AgentHubLaunchConfig> {
-  const env = assembleAgentHubEnv(projectRoot, options);
+  const port = parseAgentHubPort(options.port);
+  const logLevel = parseAgentHubLogLevel(options.logLevel);
+  const env = assembleAgentHubEnv(projectRoot, { ...options, logLevel });
+  // Python uses this port for worker callbacks. Keep it aligned with the actual listener.
+  env.AGENT_HUB_MANAGER_PORT = port;
+  let publicHost = env.AGENT_HUB_MANAGER_BIND_HOST;
+  if (['0.0.0.0', '::', '[::]'].includes(publicHost)) publicHost = '127.0.0.1';
+  else if (publicHost.includes(':') && !publicHost.startsWith('[')) publicHost = `[${publicHost}]`;
+  env.AGENT_HUB_MCP_PUBLIC_URL ||= `http://${publicHost}:${port}`;
   await checkAgentHubUpdate({ isLocal: Boolean(options.local) });
   const command = ensureAgentHubInstalled(options);
   ensureAgentHubDatabaseDriver(command, env.DATABASE_URL);
-  return { command, env, port: options.port, logLevel: options.logLevel };
+  return { command, env, port, logLevel };
 }
 
 export function runAgentHubManager(command: string, projectRoot: string, env: Record<string, string>, port: string,

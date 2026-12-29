@@ -121,6 +121,37 @@ describe('AgentHub startup', () => {
     });
   });
 
+  it('accepts required configuration supplied entirely through --env before validating', async () => {
+    const launch = await resolveAgentHubLaunchConfig(project, { port: '9002', env: [
+      'DATABASE_URL=postgresql://user:pw@localhost/app', 'BASE_URL=http://localhost:3000',
+      'AGENT_HUB_MANAGER_PORT=9999',
+    ] });
+    expect(launch.env.SOLIDX_API_BASE_URL).toBe('http://localhost:3000');
+    expect(launch.env.AGENT_HUB_MANAGER_PORT).toBe('9002');
+    expect(launch.env.AGENT_HUB_MCP_PUBLIC_URL).toBe('http://127.0.0.1:9002');
+    expect(process.env.DATABASE_URL).toBeUndefined();
+  });
+
+  it('derives DB connection URLs from CLI env without changing process.env', () => {
+    const env = assembleAgentHubEnv(project, { env: [
+      'DEFAULT_DATABASE_HOST=db', 'DEFAULT_DATABASE_PORT=5432', 'DEFAULT_DATABASE_USER=user',
+      'DEFAULT_DATABASE_PASSWORD=p@ss', 'DEFAULT_DATABASE_NAME=app', 'BASE_URL=http://api:3000',
+    ] });
+    expect(env.DATABASE_URL).toBe('postgresql://user:p%40ss@db:5432/app');
+    expect(process.env.DEFAULT_DATABASE_HOST).toBeUndefined();
+  });
+
+  it('keeps explicit public MCP URLs and resolves wildcard listeners to loopback for defaults', async () => {
+    const options = { port: '9003', host: '0.0.0.0', env: [
+      'DATABASE_URL=postgresql://user:pw@localhost/app', 'BASE_URL=http://localhost:3000',
+    ] };
+    expect((await resolveAgentHubLaunchConfig(project, options)).env.AGENT_HUB_MCP_PUBLIC_URL).toBe('http://127.0.0.1:9003');
+    const launch = await resolveAgentHubLaunchConfig(project, { ...options,
+      env: [...options.env, 'AGENT_HUB_MCP_PUBLIC_URL=https://agents.example.com'] });
+    expect(launch.env.AGENT_HUB_MCP_PUBLIC_URL).toBe('https://agents.example.com');
+    expect(launch.env.AGENT_HUB_MANAGER_BIND_HOST).toBe('0.0.0.0');
+  });
+
   it('installs the SQL Server driver extra after the runtime is available', async () => {
     process.env.DATABASE_URL = 'mssql+pyodbc://user:pw@localhost/app';
     process.env.BASE_URL = 'http://localhost:3000';

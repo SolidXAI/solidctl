@@ -37,6 +37,7 @@ export interface McpRegistryData {
   projects: Record<string, RegistryProject>;
   archived: Partial<Record<AgentName, Record<string, ArchivedEntry>>>;
   active?: ActiveSelection;
+  agents?: Record<string, RegistryProject & { agentId: number; agentName: string; managerUrl: string }>;
 }
 
 export function defaultHomeDir(): string {
@@ -81,6 +82,7 @@ export function loadRegistry(homeDir: string): McpRegistryData {
     version: 1,
     projects:
       data.projects && typeof data.projects === 'object' ? data.projects : {},
+    ...(data.agents && typeof data.agents === 'object' ? { agents: data.agents } : {}),
     archived:
       data.archived && typeof data.archived === 'object' ? data.archived : {},
     ...(data.active ? { active: data.active } : {}),
