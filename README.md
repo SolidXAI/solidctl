@@ -58,6 +58,8 @@ solidctl seed    # seeds the database with SolidX metadata and system defaults
 
 ## Commands
 
+See the [complete developer cheatsheet](SOLIDCTL_USAGE.md) for every registered command, its options, defaults and practical workflows.
+
 ### `create-app`
 
 Scaffolds a new SolidX project. Runs an interactive setup wizard by default; all options can also be passed as flags for non-interactive use.
