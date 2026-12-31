@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.53-beta.18] - 2026-12-31
+
+### Added
+
+- enhance agent activation and management, ensuring only active project's agents are enabled
+
+### Other
+
+- Refactor code structure for improved readability and maintainability
+
 ## [0.1.53-beta.17] - 2026-12-29
 
 ### Added
