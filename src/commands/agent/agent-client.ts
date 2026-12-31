@@ -77,6 +77,10 @@ export function resolveAgentSettings(options: AgentOptions, cwd = process.cwd())
   return { managerUrl, apiKey, projectName };
 }
 
+export class AgentHubHttpError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
 export class AgentHubClient {
   constructor(readonly settings: { managerUrl: string; apiKey: string }, private readonly options: AgentOptions) {}
 
@@ -98,7 +102,7 @@ export class AgentHubClient {
         403: operation === 'connection' ? 'This user does not have access to the agent.' : 'AgentHub admin access is required for info and logs.',
         404: 'Agent or endpoint not found. Check the agent selector and update the AgentHub runtime.',
       };
-      throw new Error(messages[response.status] || `AgentHub returned HTTP ${response.status}.`);
+      throw new AgentHubHttpError(response.status, messages[response.status] || `AgentHub returned HTTP ${response.status}.`);
     }
     return response.json() as Promise<T>;
   }

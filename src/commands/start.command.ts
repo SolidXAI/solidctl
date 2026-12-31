@@ -17,6 +17,7 @@ import {
   type AgentHubLaunchConfig,
 } from './agenthub.command';
 import { getAgentHubVersion } from './agenthub-helper';
+import { activateAgentsForRuntime } from './agent/agent-activation';
 import {
   MCP_DEFAULT_OPTIONS,
   resolveMcpLaunchConfig,
@@ -393,6 +394,14 @@ export class StartSupervisor {
 
     this.agenthubCanStart = true;
     this.spawnService('agenthub');
+    // Once per supervisor: a manager restart ('h') keeps the selection.
+    void activateAgentsForRuntime({
+      projectRoot: this.projectRoot,
+      bindHost: this.agenthubLaunchConfig.env.AGENT_HUB_MANAGER_BIND_HOST,
+      port: this.agentPort,
+      log: (message) => this.printStatus(message),
+      isAlive: () => !this.shuttingDown,
+    });
     this.renderFooter();
   }
 

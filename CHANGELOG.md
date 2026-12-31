@@ -28,6 +28,7 @@
 
 ### Changed
 
+- Only the current project's SolidX MCP entries stay active. `agent install`, `agent start` and `start:dev` switch off the local entries of all other projects, agents included, and restore them when their project starts again.
 - Rename `start:dev` AgentHub flags to `--agent`, `--agent-port`, `--agent-host`, `--agent-local`, `--agent-log-level` and `--agent-env`. These map to the settings on `solidctl agent start`.
 
 - Remove standalone MCP supervision and its flags from `solidctl start:dev`. AgentHub provides the agent MCP endpoints.

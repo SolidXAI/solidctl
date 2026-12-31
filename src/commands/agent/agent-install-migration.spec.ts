@@ -70,21 +70,21 @@ const install = (options = {}, override: typeof activateMcpRegistration = activa
   executeAgentCommand('install', options, { settings, homeDir: home, activate: override,
     client: { get: async () => agent as any }, log: line => output.push(line), error: line => output.push(line) });
 
-it('replaces default/custom legacy definitions across all clients, preserves other registrations and is idempotent', async () => {
+it('replaces default/custom legacy definitions across all clients, switches off other projects and is idempotent', async () => {
   const before = contents();
   const output: string[] = [];
   expect(await install({}, activate, output)).toBe(0);
   for (const client of AGENT_NAMES) {
     const text = fs.readFileSync(configPath(client), 'utf8');
     if (client === 'codex') {
-      expect(parseCodexServers(text).map(s => s.name)).toEqual([other, reviewer, target]);
+      // This fixture's `other` has no solidx-api-key header, so solidctl cannot be sure it owns it.
+      expect(parseCodexServers(text).map(s => [s.name, s.enabled !== false])).toEqual([[other, true], [reviewer, true], [target, true]]);
       expect(text).not.toContain('OLD_SETTING');
       expect(text).not.toContain('sldx_custom');
       expect(text).toContain('# Keep these profile settings\r\n[profiles.kept]\r\nmodel = "kept-model"');
     } else {
       const json = JSON.parse(text);
-      expect(Object.keys(json.mcpServers)).toEqual([other, reviewer, 'unrelated', target]);
-      expect(json.mcpServers[other]).toEqual(JSON.parse(before[client]).mcpServers[other]);
+      expect(Object.keys(json.mcpServers)).toEqual([reviewer, 'unrelated', target]);
       expect(json.mcpServers[reviewer]).toEqual(JSON.parse(before[client]).mcpServers[reviewer]);
       expect(json.numStartups).toBe(3);
     }
@@ -181,7 +181,9 @@ it('rolls back config removals and retains legacy archives when a later client w
   } });
   expect(await install({}, failing)).toBe(1);
   expect(contents()).toEqual(before);
-  expect(fs.readFileSync(registryPath(home), 'utf8')).toBe(registry);
+  // Archive copies are saved before any client is written; nothing else may change.
+  const undated = (data: any) => JSON.parse(JSON.stringify(data, (key, value) => key === 'archivedAt' ? undefined : value));
+  expect(undated(loadRegistry(home))).toEqual(undated(JSON.parse(registry)));
 });
 
 
@@ -230,7 +232,9 @@ it.each([undefined, 'solidx-demo-ozzy-agent'])('does not migrate legacy entries 
   }
   const afterRegistry = loadRegistry(home);
   expect(afterRegistry.projects).toEqual(beforeRegistry.projects);
-  expect(afterRegistry.archived).toEqual(beforeRegistry.archived);
+  for (const client of AGENT_NAMES) for (const name of [legacy, custom]) {
+    expect(afterRegistry.archived[client]?.[name]).toEqual(beforeRegistry.archived[client]?.[name]);
+  }
   expect(afterRegistry.active).toEqual(beforeRegistry.active);
 });
 

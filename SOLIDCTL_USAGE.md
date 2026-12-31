@@ -285,7 +285,9 @@ solidctl agent install --agent-id 42 --name reviewer-mcp
 solidctl agent install --manager-url http://127.0.0.1:9002 --project demo-app
 ```
 
-Default entry name: `solidx-<project>-<agent>-agent`. With no client selector, detected supported clients are considered. Installing Ozzy removes the consuming project's legacy standalone MCP entries, while preserving other agents/projects. Other agent installations do not trigger that migration. Reload or restart affected clients after installation.
+Default entry name: `solidx-<project>-<agent>-agent`. With no client selector, detected supported clients are considered. Installing Ozzy removes the consuming project's legacy standalone MCP entries. Other agent installations do not trigger that migration.
+
+Only one project is active at a time. `agent install`, `agent start` and `start:dev` (once its AgentHub is ready) switch off the local SolidX entries of every other project, and switch this project's installed agents back on. Codex entries get `enabled = false`; other clients have no such switch, so their entries move to `~/.solidx/mcp-registry.json` and return when that project starts. Servers that are not SolidX, remote servers, and agents installed under a custom `--name` by an older solidctl are left alone. Starting a project never installs an agent that was not installed before. Reload or restart affected clients after installation.
 
 ### Inspect agent health
 

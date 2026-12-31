@@ -54,7 +54,7 @@ describe('agent client installation', () => {
   const activate: typeof activateMcpRegistration = (request, options) => activateMcpRegistration({
     ...request, detect: () => true, platform: 'darwin',
   }, options);
-  it('installs multiple agents independently and survives standalone project activation', async () => {
+  it('keeps the agents of a project together and switches them off for another project', async () => {
     const install = (record: any) => executeAgentCommand('install', {}, { settings, homeDir: home, activate,
       client: { get: async () => record }, log: () => undefined });
     expect(await install(agent)).toBe(0);
@@ -70,8 +70,9 @@ describe('agent client installation', () => {
     await activate({ target: { projectName: 'standalone', serverName: 'solidx-standalone-mcp',
       url: 'http://localhost:9000/mcp', apiKey: 'sldx_other' }, targetMode: 'install', source: 'install', homeDir: home });
     const cursor = fs.readJsonSync(path.join(home, '.cursor', 'mcp.json')).mcpServers;
-    expect(cursor['solidx-demo-ozzy-agent'].url).toBe(agent.mcpUrl);
-    expect(cursor['solidx-demo-reviewer-agent'].url).toBe(other.mcpUrl);
+    expect(Object.keys(cursor)).toEqual(['solidx-standalone-mcp']);
+    // Nothing is lost: the definitions are kept for the next time the project runs.
+    expect(Object.keys(loadRegistry(home).archived.cursor!).sort()).toEqual(['solidx-demo-ozzy-agent', 'solidx-demo-reviewer-agent']);
   });
   it('previews without creating files and refuses a disabled bridge', async () => {
     expect(await executeAgentCommand('install', { dryRun: true }, { settings, homeDir: home, activate,

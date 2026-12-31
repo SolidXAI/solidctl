@@ -32,12 +32,20 @@ export interface ActiveSelection {
   activatedAt: string;
 }
 
+export interface RegistryAgent extends RegistryProject {
+  /** missing on entries written before solidctl recorded it; see `agentProjectName` */
+  projectName?: string;
+  agentId: number;
+  agentName: string;
+  managerUrl: string;
+}
+
 export interface McpRegistryData {
   version: 1;
   projects: Record<string, RegistryProject>;
   archived: Partial<Record<AgentName, Record<string, ArchivedEntry>>>;
   active?: ActiveSelection;
-  agents?: Record<string, RegistryProject & { agentId: number; agentName: string; managerUrl: string }>;
+  agents?: Record<string, RegistryAgent>;
 }
 
 export function defaultHomeDir(): string {
@@ -99,6 +107,27 @@ export function saveRegistry(homeDir: string, data: McpRegistryData): void {
 
 export function knownServerNames(data: McpRegistryData): Set<string> {
   return new Set(Object.values(data.projects).map((p) => p.serverName));
+}
+
+/** Project an agent entry belongs to; undefined for an older entry with a custom name. */
+export function agentProjectName(agent: RegistryAgent): string | undefined {
+  if (agent.projectName) return agent.projectName;
+  const suffix = `-${agent.agentName}-agent`;
+  const { serverName } = agent;
+  return serverName.startsWith('solidx-') &&
+    serverName.endsWith(suffix) &&
+    serverName.length > 'solidx-'.length + suffix.length
+    ? serverName.slice('solidx-'.length, -suffix.length)
+    : undefined;
+}
+
+export function agentsOfProject(
+  data: McpRegistryData,
+  projectName: string,
+): RegistryAgent[] {
+  return Object.values(data.agents ?? {}).filter(
+    (agent) => agentProjectName(agent) === projectName,
+  );
 }
 
 export function findProjectByRoot(

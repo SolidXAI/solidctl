@@ -6,11 +6,13 @@ import { spawnSync } from 'child_process';
 import { AgentCommandExit } from '../agent-helper';
 import { ensureAgentHubInstalled, getAgentHubVersion } from '../agenthub-helper';
 import { resolveAgentHubLaunchConfig, runAgentHubManager } from '../agenthub.command';
+import { activateAgentsForRuntime } from './agent-activation';
 import { executeAgentStart, executeAgentSearxng, registerAgentStartCommand, registerAgentSearxngCommands } from './agent-start.command';
 import { registerLegacyRuntimeCommands } from '../legacy-runtime.command';
 
 jest.mock('../agenthub.command', () => ({ ...jest.requireActual('../agenthub.command'),
   resolveAgentHubLaunchConfig: jest.fn(), runAgentHubManager: jest.fn() }));
+jest.mock('./agent-activation', () => ({ activateAgentsForRuntime: jest.fn(async () => 'skipped') }));
 jest.mock('../agenthub-helper', () => ({ ensureAgentHubInstalled: jest.fn(), getAgentHubVersion: jest.fn() }));
 jest.mock('child_process', () => ({ spawn: jest.fn(), spawnSync: jest.fn() }));
 
@@ -133,4 +135,17 @@ it('rejects invalid SearXNG arguments before installation and propagates runtime
   expect(console.error).toHaveBeenCalledWith(expect.stringContaining('does not support SearXNG'));
   jest.mocked(spawnSync).mockReturnValueOnce({ status: 0 } as any).mockReturnValueOnce({ status: 3 } as any);
   expect(executeAgentSearxng('status', {})).toBe(3);
+});
+
+it('switches MCP clients for the started project and ends the wait when the manager stops', async () => {
+  let alive: boolean | undefined;
+  jest.mocked(runAgentHubManager).mockImplementation(async () => {
+    alive = jest.mocked(activateAgentsForRuntime).mock.calls[0][0].isAlive();
+    return 0;
+  });
+  await cli().parseAsync(['agent', 'start', '--port', '9002'], { from: 'user' });
+  const request = jest.mocked(activateAgentsForRuntime).mock.calls[0][0];
+  expect(request).toMatchObject({ projectRoot: project, port: '9002', bindHost: '127.0.0.1' });
+  expect(alive).toBe(true);
+  expect(request.isAlive()).toBe(false);
 });

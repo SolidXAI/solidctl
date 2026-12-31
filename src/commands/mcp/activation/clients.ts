@@ -52,8 +52,10 @@ export interface ReconcileInput {
   knownNames: ReadonlySet<string>;
   archived: Record<string, ArchivedEntry>;
   platform: NodeJS.Platform;
-  deactivateOthers?: boolean;
+  /** installed agents that stay active next to the target */
   protectedNames?: ReadonlySet<string>;
+  /** other entries of the target's project that stay active */
+  ownNames?: ReadonlySet<string>;
   legacyProjectNames?: ReadonlySet<string>;
 }
 
@@ -222,7 +224,7 @@ export function reconcileJsonClient(
       actions.push({ kind: 'remove-legacy', serverName: name });
       continue;
     }
-    if (input.deactivateOthers === false || input.protectedNames?.has(name)) {
+    if (input.ownNames?.has(name) || input.protectedNames?.has(name)) {
       next[name] = entry;
       continue;
     }
@@ -376,7 +378,7 @@ export function reconcileCodexClient(input: ReconcileInput): ReconcileOutput {
       actions.push({ kind: 'remove-legacy', serverName: server.name });
       continue;
     }
-    if (input.deactivateOthers === false || input.protectedNames?.has(server.name)) continue;
+    if (input.ownNames?.has(server.name) || input.protectedNames?.has(server.name)) continue;
     const ownership = classifyEntry(facts, input.knownNames, input.target.url);
     if (ownership === 'managed') {
       if (server.enabled !== false) {

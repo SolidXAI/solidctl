@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
 import { config as loadDotenv } from 'dotenv';
+import { activateAgentsForRuntime } from './agent-activation';
 import { AgentCommandExit } from '../agent-helper';
 import { ensureAgentHubInstalled, getAgentHubVersion } from '../agenthub-helper';
 import { AGENT_HUB_DEFAULT_PORT, AgentHubOptions, parseAgentHubPort, parseAgentHubLogLevel,
@@ -22,7 +23,16 @@ export async function executeAgentStart(options: AgentHubOptions): Promise<numbe
     const launch = await resolveAgentHubLaunchConfig(projectRoot, options);
     console.log(`solidx-agenthub-runtime v${getAgentHubVersion(launch.command)}`);
     console.log(`Starting shared AgentHub runtime manager on ${launch.env.AGENT_HUB_MANAGER_BIND_HOST}:${launch.port} (log level ${launch.env.AGENT_HUB_LOG_LEVEL || 'INFO'})`);
-    return await runAgentHubManager(launch.command, projectRoot, launch.env, launch.port, launch.logLevel, options.plain);
+    let running = true;
+    void activateAgentsForRuntime({
+      projectRoot, bindHost: launch.env.AGENT_HUB_MANAGER_BIND_HOST, port: launch.port,
+      log: message => console.log(message), isAlive: () => running,
+    });
+    try {
+      return await runAgentHubManager(launch.command, projectRoot, launch.env, launch.port, launch.logLevel, options.plain);
+    } finally {
+      running = false;
+    }
   } catch (error) {
     if (error instanceof AgentCommandExit) return error.exitCode;
     console.error(error instanceof Error ? error.message : String(error));

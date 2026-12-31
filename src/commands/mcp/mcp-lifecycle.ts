@@ -70,6 +70,8 @@ export function clientFacingUrl(
 
 export interface HealthInfo {
   ok: boolean;
+  /** `ok` from the standalone MCP server, `ready` from the AgentHub manager */
+  status?: string;
   service?: string;
   projectFingerprint?: string | null;
 }
@@ -97,6 +99,7 @@ export async function fetchHealth(
     };
     return {
       ok: body?.status === 'ok',
+      status: typeof body?.status === 'string' ? body.status : undefined,
       service: typeof body?.service === 'string' ? body.service : undefined,
       projectFingerprint:
         typeof body?.project_fingerprint === 'string'

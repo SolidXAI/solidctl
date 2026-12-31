@@ -80,7 +80,6 @@ export async function executeAgentCommand(action: 'install' | 'info' | 'logs', o
         target: { projectName: settings.projectName, serverName, url: agent.mcpUrl, apiKey: settings.apiKey,
           kind: 'agent', agentId: agent.id, agentName: agent.name, managerUrl: settings.managerUrl },
         targetMode: 'install', source: 'install', clients, force: options.force, homeDir: deps.homeDir,
-        deactivateOthers: false,
       }, { dryRun: options.dryRun });
       log(chalk.bold(`Agent MCP install — ${agent.title} (${agent.name}, ID ${agent.id})`));
       log(`  URL: ${agent.mcpUrl}`);

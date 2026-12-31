@@ -15,6 +15,7 @@ import {
 } from './fs-utils';
 import {
   activationLockPath,
+  agentProjectName,
   defaultHomeDir,
   knownServerNames,
   loadRegistry,
@@ -33,7 +34,6 @@ export interface ActivationRequest {
   appData?: string;
   /** rewrite client files even when nothing changed */
   force?: boolean;
-  deactivateOthers?: boolean;
   /**
    * Skip all writes when the target would not end up active in any client.
    * Runtime activation uses this so starting an unregistered project does
@@ -107,6 +107,29 @@ function legacyProjectNames(req: ActivationRequest, registry: McpRegistryData): 
   return names;
 }
 
+/**
+ * Every project's manager usually listens on the same port, so entries of other
+ * projects would reach this one with the wrong key. They are switched off; this
+ * project's own agents stay, as do agents whose project is unknown.
+ */
+function agentNames(req: ActivationRequest, registry: McpRegistryData) {
+  const kept = new Set<string>();
+  const others = new Set<string>();
+  for (const [name, agent] of Object.entries(registry.agents ?? {})) {
+    const project = agentProjectName(agent);
+    if (project && project !== req.target.projectName) others.add(name);
+    else kept.add(name);
+  }
+  return { kept, others };
+}
+
+/** Standalone entries of the target's own project, which installing an agent leaves alone. */
+function ownStandaloneNames(req: ActivationRequest, registry: McpRegistryData): Set<string> {
+  if (req.target.kind !== 'agent') return new Set();
+  const saved = registry.projects[req.target.projectName]?.serverName;
+  return new Set([`solidx-${req.target.projectName}-mcp`, ...(saved ? [saved] : [])]);
+}
+
 function planClient(
   client: AgentName,
   req: ActivationRequest,
@@ -133,15 +156,16 @@ function planClient(
     const before =
       textOverride !== undefined ? textOverride : readTextOrNull(configPath);
     base.before = before;
+    const agents = agentNames(req, registry);
     const out = spec.reconcile({
       text: before,
       target: req.target,
       targetMode: req.targetMode,
-      knownNames: knownServerNames(registry),
+      knownNames: new Set([...knownServerNames(registry), ...agents.others]),
       archived: registry.archived[client] ?? {},
       platform: env.platform,
-      deactivateOthers: req.deactivateOthers,
-      protectedNames: new Set(Object.keys(registry.agents ?? {})),
+      protectedNames: agents.kept,
+      ownNames: ownStandaloneNames(req, registry),
       legacyProjectNames: legacyProjectNames(req, registry),
     });
     const forced = Boolean(req.force) && out.targetActive && out.after !== null;
@@ -340,8 +364,9 @@ export async function activateMcpRegistration(
           if (!legacyProject.clients.length && registry.active?.projectName === req.target.projectName) delete registry.active;
         }
         const previous = registry.agents?.[req.target.serverName];
-        (registry.agents ??= {})[req.target.serverName] = {
-          serverName: req.target.serverName, url: req.target.url,
+        // A runtime switch may run for an agent that was never installed; do not record it as installed.
+        if (previous || activeIn.length || req.targetMode === 'install') (registry.agents ??= {})[req.target.serverName] = {
+          projectName: req.target.projectName, serverName: req.target.serverName, url: req.target.url,
           agentId: req.target.agentId!, agentName: req.target.agentName!, managerUrl: req.target.managerUrl!,
           clients: [...new Set([...(previous?.clients ?? []), ...activeIn])], updatedAt: now,
         };
