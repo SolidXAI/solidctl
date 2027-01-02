@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.53-beta.19] - 2027-01-02
+
+### Added
+
+- add template ledger and boilerplate validation
+
 ## [0.1.53-beta.18] - 2026-12-31
 
 ### Added
