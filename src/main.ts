@@ -7,6 +7,7 @@ import { AppModule } from './app.module';
 import { checkForUpdates } from './version-check';
 import { registerLocalUpgradeCommand } from './commands/local-upgrade.command';
 import { registerBuildCommand } from './commands/build.command';
+import { registerBaselineCommand } from './commands/baseline/baseline.command';
 import { registerUpgradeCommand } from './commands/upgrade.command';
 import { registerSeedCommand } from './commands/seed.command';
 import { registerInfoCommand } from './commands/info.command';
@@ -56,6 +57,7 @@ async function bootstrap() {
     );
 
   registerUpgradeCommand(program);
+  registerBaselineCommand(program);
   registerBuildCommand(program);
   registerLocalUpgradeCommand(program);
   registerSeedCommand(program);

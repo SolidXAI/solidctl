@@ -241,6 +241,24 @@ Packages upgraded:
 - `solid-api`: `@solidxai/core`, `@solidxai/code-builder`
 - `solid-ui`: `@solidxai/core-ui`
 
+It stops without changing anything when npm cannot install the new versions, and exits with an error if an install fails.
+
+---
+
+### `baseline`
+
+Brings a project made by an older `create-app` up to the current boilerplate and dependencies.
+
+```bash
+solidctl baseline status           # what the project has and what it still needs
+solidctl baseline apply --dry-run  # show the exact changes
+solidctl baseline apply            # change the files and reinstall (does not commit)
+solidctl build
+solidctl baseline verify           # check the result, including npm audit
+```
+
+See [SOLIDCTL_USAGE.md](SOLIDCTL_USAGE.md#bring-a-project-up-to-the-current-boilerplate) for all options, and [docs/BASELINE_MUTATIONS.md](docs/BASELINE_MUTATIONS.md) for adding a baseline.
+
 ---
 
 ### `local-upgrade`
@@ -309,7 +327,6 @@ solidctl start:dev --controls
 Keyboard shortcuts in interactive terminals with `--controls`:
 - `a` restart `solid-api`
 - `u` restart `solid-ui`
-- `m` restart MCP
 - `h` restart AgentHub
 - `r` restart all
 - `c` clear the terminal

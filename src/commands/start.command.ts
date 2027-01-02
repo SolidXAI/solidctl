@@ -46,6 +46,8 @@ export type ServiceScripts = Record<ScriptServiceName, string>;
 export type StartSupervisorFeatures = {
   supportsMcp?: boolean;
   supportsAgentHub?: boolean;
+  /** Run the built API and UI instead of the dev scripts. */
+  production?: boolean;
 };
 
 type ServiceConfig = {
@@ -110,9 +112,30 @@ export const DEV_SERVICE_SCRIPTS: ServiceScripts = {
 
 /** Service scripts used by `start` — mirrors the mapping passed to registerSupervisorCommand. */
 export const START_SERVICE_SCRIPTS: ServiceScripts = {
-  api: 'start',
-  ui: 'dev',
+  api: 'start:prod',
+  ui: 'preview',
 };
+
+/** `start` runs build output, so fail early instead of crashing or serving nothing. */
+export function validateProductionBuilds(projectRoot: string, services: StartServiceName[]): void {
+  const missing: string[] = [];
+  if (services.includes('api') && !fs.existsSync(path.join(projectRoot, 'solid-api', 'dist', 'main.js'))) {
+    missing.push('  solid-api/dist/main.js: run solidctl build');
+  }
+  if (services.includes('ui') && !fs.existsSync(path.join(projectRoot, 'solid-ui', 'dist', 'index.html'))) {
+    missing.push('  solid-ui/dist/index.html: run solidctl build --ui-only');
+  }
+  if (missing.length) {
+    throw new Error(
+      `solidctl start runs production builds. Missing:\n${missing.join('\n')}\nUse solidctl start:dev for development.`,
+    );
+  }
+}
+
+/** vite preview defaults to port 4173; keep the UI on the port the project is configured for. */
+export function uiScriptArgs(production: boolean, uiPort: string): string[] {
+  return production ? ['--', '--port', uiPort, '--strictPort'] : [];
+}
 
 export class StartSupervisor {
   private readonly activeServices: ServiceName[];
@@ -124,6 +147,7 @@ export class StartSupervisor {
   private readonly isInteractive: boolean;
   private readonly npmCommand: string;
   private readonly startOptions: StartOptions;
+  private readonly production: boolean;
   private mcpPort: string;
   private agentPort: string;
   private mcpLaunchConfig: McpLaunchConfig | null = null;
@@ -149,6 +173,7 @@ export class StartSupervisor {
     this.isInteractive = Boolean(process.stdout.isTTY && process.stdin.isTTY && !options.plain);
     this.npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     this.startOptions = options;
+    this.production = Boolean(features.production);
     this.serviceScripts = serviceScripts;
     this.activeServices = resolveStartServices(options, features);
     this.apiPort = this.resolveApiPort();
@@ -190,7 +215,7 @@ export class StartSupervisor {
   async start() {
     this.attachSignalHandlers();
 
-    this.printStatus('Starting SolidX dev processes');
+    this.printStatus('Starting SolidX processes');
 
     let shouldStartServices = true;
 
@@ -334,7 +359,7 @@ export class StartSupervisor {
 
   /**
    * Env missing is a hard failure. Runtime install/update failures are skipped
-   * when other services will still run, so start:dev can continue.
+   * when other services will still run, so the supervisor can continue.
    */
   private async prepareAgentHub() {
     const logLevel = parseAgentHubLogLevel(
@@ -449,7 +474,8 @@ export class StartSupervisor {
       );
     } else {
       const scriptName = this.serviceScripts[serviceName as ScriptServiceName];
-      child = spawn(this.npmCommand, ['run', scriptName], {
+      const scriptArgs = serviceName === 'ui' ? uiScriptArgs(this.production, this.uiPort) : [];
+      child = spawn(this.npmCommand, ['run', scriptName, ...scriptArgs], {
         cwd: config.cwd,
         env: process.env,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -954,11 +980,6 @@ export function registerStartCommand(program: Command) {
       .option('--plain', 'Disable interactive controls and print merged logs only')
       .option('--ui', 'Only supervise solid-ui');
 
-    if (features.supportsMcp) {
-      command.option('--mcp', 'Supervise the published MCP server');
-
-    }
-
     if (features.supportsAgentHub) {
       command
         .option('--agent', 'Only supervise the AgentHub manager')
@@ -992,7 +1013,7 @@ export function registerStartCommand(program: Command) {
         'after',
         '\nSearXNG is the default web search provider. Automatic container startup is disabled by default.\n' +
         'Enable it for this run with\n' +
-        '  solidctl start:dev --agent --agent-env AGENT_HUB_SEARXNG_AUTOSTART=1\n' +
+        `  solidctl ${commandName} --agent --agent-env AGENT_HUB_SEARXNG_AUTOSTART=1\n` +
         'Or set AGENT_HUB_SEARXNG_AUTOSTART=1 in the project .env file. Docker must be running.\n',
       );
     }
@@ -1017,6 +1038,15 @@ export function registerStartCommand(program: Command) {
           );
         }
 
+        if (features.production) {
+          try {
+            validateProductionBuilds(process.cwd(), activeServices);
+          } catch (error) {
+            console.error(chalk.red(error instanceof Error ? error.message : String(error)));
+            process.exit(1);
+          }
+        }
+
         const supervisor = new StartSupervisor(process.cwd(), serviceScripts, options, features);
         await supervisor.start();
       });
@@ -1025,15 +1055,15 @@ export function registerStartCommand(program: Command) {
 
   registerSupervisorCommand(
     'start:dev',
-    'Start solid-api, solid-ui, and AgentHub dev processes in a single supervisor',
+    'Start the API, UI and AgentHub in development mode',
     DEV_SERVICE_SCRIPTS,
     { supportsAgentHub: true },
   );
 
   registerSupervisorCommand(
     'start',
-    'Start solid-api, solid-ui, and MCP standard processes in a single supervisor',
+    'Start the built API and UI with AgentHub in production mode',
     START_SERVICE_SCRIPTS,
-    { supportsMcp: true },
+    { supportsAgentHub: true, production: true },
   );
 }

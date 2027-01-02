@@ -1,6 +1,6 @@
 import { Command } from 'commander';
 
-/** Keep old invocations discoverable without launching legacy runtimes. */
+/** Guide old invocations to their replacements without launching legacy runtimes. */
 export function legacyRuntimeMessage(kind: 'agent' | 'mcp' | 'agenthub', args: string[]): string {
   const subcommand = args.find((arg) => !arg.startsWith('-'));
   let replacement: string;
@@ -49,7 +49,8 @@ export function legacyRuntimeMessage(kind: 'agent' | 'mcp' | 'agenthub', args: s
 
 export function registerLegacyRuntimeCommands(program: Command): void {
   for (const kind of ['mcp', 'agenthub'] as const) {
-    const command = program.command(kind)
+    // Hidden from `solidctl --help`; still callable so old scripts get guidance.
+    const command = program.command(kind, { hidden: true })
       .description('Legacy command — see start:dev')
       .helpOption(false)
       .allowUnknownOption(true)

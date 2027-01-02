@@ -11,6 +11,13 @@ describe('legacy runtime guidance', () => {
     expect(legacyRuntimeMessage('mcp', ['install'])).toContain('solidctl agent install');
   });
 
+  it('hides legacy commands from the command list', () => {
+    const program = new Command();
+    registerLegacyRuntimeCommands(program);
+    expect(program.commands.map((command) => command.name())).toEqual(['mcp', 'agenthub']);
+    expect(program.helpInformation()).not.toMatch(/mcp|agenthub/);
+  });
+
   it('accepts legacy options and subcommands', () => {
     const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
     try {

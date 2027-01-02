@@ -36,8 +36,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- `solidctl baseline` (`status`, `apply`, `verify`, `skip`) brings projects made by an older `create-app` up to the current dependencies and boilerplate. Baselines 1-9 are the UI upgrades from `verify-security-release.mjs`, 10 is the API security upgrade. New projects get a `solidx-baseline.json`.
+- `solidctl release` runs a project's `release:check` script, if it has one, before it commits or publishes anything. For solidctl it fails when `templates/` changed without a baseline.
+
 ### Changed
 
+- `solidctl upgrade` checks that npm can install the new versions before it deletes anything, and exits with an error instead of reporting success when an install fails. A missing tag is now an error too, not a skipped step.
+- `solidctl start` is now a production mode: it runs the built API (`start:prod`) and serves the built UI (`preview`) instead of `nest start` and the Vite dev server. Run `solidctl build` and `solidctl build --ui-only` first.
+- `setup-app` no longer starts the legacy standalone MCP runtime alongside AgentHub.
+- `solidctl start` supervises AgentHub instead of the legacy standalone MCP runtime, with the same `--agent*` flags and behavior as `start:dev`. Its `--mcp` flag is removed.
+- Hide the retired `mcp` and `agenthub` commands from `solidctl --help`. They still print migration guidance.
 - Only the current project's SolidX MCP entries stay active. `agent install`, `agent start` and `start:dev` switch off the local entries of all other projects, agents included, and restore them when their project starts again.
 - Rename `start:dev` AgentHub flags to `--agent`, `--agent-port`, `--agent-host`, `--agent-local`, `--agent-log-level` and `--agent-env`. These map to the settings on `solidctl agent start`.
 

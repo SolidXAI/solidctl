@@ -1,18 +1,23 @@
 import { Command } from 'commander';
-import { registerStartCommand, resolveStartServices, validateStartSelectors } from './start.command';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import {
+  registerStartCommand,
+  resolveStartServices,
+  START_SERVICE_SCRIPTS,
+  uiScriptArgs,
+  validateProductionBuilds,
+  validateStartSelectors,
+} from './start.command';
 import { RELEASE_VALIDATION_START_DEV_ARGS } from './release.command';
 import { registerAgentStartCommand } from './agent/agent-start.command';
 
 describe('resolveStartServices', () => {
   const startDev = { supportsAgentHub: true };
-  const start = { supportsMcp: true };
 
   it('defaults start:dev to api, ui and agenthub', () => {
     expect(resolveStartServices({}, startDev)).toEqual(['api', 'ui', 'agenthub']);
-  });
-
-  it('does not include agenthub in the production start command', () => {
-    expect(resolveStartServices({}, start)).toEqual(['api', 'ui', 'mcp']);
   });
 
   it('treats explicit selectors as exclusive', () => {
@@ -36,12 +41,12 @@ describe('release validation start:dev spawn', () => {
   });
 });
 
-describe('start:dev AgentHub flags', () => {
+describe.each(['start:dev', 'start'])('%s AgentHub flags', (commandName) => {
   it('matches the manager settings available under agent start', () => {
     const program = new Command();
     registerStartCommand(program);
     registerAgentStartCommand(program.command('agent'));
-    const dev = program.commands.find(command => command.name() === 'start:dev')!;
+    const dev = program.commands.find(command => command.name() === commandName)!;
     const start = program.commands.find(command => command.name() === 'agent')!.commands[0];
     const devOptions = dev.options.map(option => option.long);
     const startOptions = start.options.map(option => option.long);
@@ -57,13 +62,13 @@ describe('start:dev AgentHub flags', () => {
     expect(devOptions.some(option => option?.startsWith('--agenthub'))).toBe(false);
   });
 
-  it('namespaces AgentHub options on start:dev and omits them from start', () => {
+  it('namespaces AgentHub options', () => {
     const program = new Command().exitOverride();
     registerStartCommand(program);
     const optionNames = (name: string) =>
       program.commands.find((command) => command.name() === name)?.options.map((option) => option.long) ?? [];
 
-    expect(optionNames('start:dev')).toEqual(
+    expect(optionNames(commandName)).toEqual(
       expect.arrayContaining([
         '--agent',
         '--agent-port',
@@ -73,13 +78,10 @@ describe('start:dev AgentHub flags', () => {
         '--agent-env',
       ]),
     );
-    expect(optionNames('start')).not.toEqual(
-      expect.arrayContaining(['--agent', '--agent-port']),
-    );
   });
 });
 
-describe('start:dev service selectors', () => {
+describe.each(['start:dev', 'start'])('%s service selectors', (commandName) => {
   const features = { supportsAgentHub: true };
 
   it('selects local AgentHub individually and in combinations', () => {
@@ -92,28 +94,56 @@ describe('start:dev service selectors', () => {
     expect(() => validateStartSelectors({ agent: true, agentLocal: true })).toThrow('--agent');
   });
 
-  it('does not register legacy MCP options on start:dev', () => {
+  it('does not register legacy MCP options', () => {
     const program = new Command();
     registerStartCommand(program);
-    const options = program.commands.find(c => c.name() === 'start:dev')!.options.map(o => o.long);
+    const options = program.commands.find(c => c.name() === commandName)!.options.map(o => o.long);
     for (const flag of ['--mcp', '--mcp-local', '--mcp-port', '--mcp-host']) {
       expect(options).not.toContain(flag);
     }
     expect(options).toContain('--agent');
-    expect(program.commands.find(c => c.name() === 'start')!.options.map(o => o.long)).toContain('--mcp');
   });
 });
 
-describe('start:dev SearXNG help', () => {
+describe.each(['start:dev', 'start'])('%s SearXNG help', (commandName) => {
   it('documents opt-in automatic startup', () => {
     const program = new Command();
     registerStartCommand(program);
     let help = '';
-    const command = program.commands.find(command => command.name() === 'start:dev')!;
+    const command = program.commands.find(command => command.name() === commandName)!;
     command.configureOutput({ writeOut: (value) => { help += value; } });
     command.outputHelp();
-    expect(help).toContain('AGENT_HUB_SEARXNG_AUTOSTART=1');
+    expect(help).toContain(`solidctl ${commandName} --agent --agent-env AGENT_HUB_SEARXNG_AUTOSTART=1`);
     expect(help).toContain('Docker');
     expect(help).toContain('disabled by default');
+  });
+});
+
+describe('start production mode', () => {
+  let root: string;
+  const touch = (file: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), '');
+  };
+
+  beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'solidctl-start-')); });
+  afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
+
+  it('runs the built API and UI', () => {
+    expect(START_SERVICE_SCRIPTS).toEqual({ api: 'start:prod', ui: 'preview' });
+  });
+
+  it('keeps the UI on the configured port in production only', () => {
+    expect(uiScriptArgs(true, '3001')).toEqual(['--', '--port', '3001', '--strictPort']);
+    expect(uiScriptArgs(false, '3001')).toEqual([]);
+  });
+
+  it('names each missing build and how to create it', () => {
+    expect(() => validateProductionBuilds(root, ['api', 'ui'])).toThrow(/solidctl build\n.*solidctl build --ui-only/);
+    touch('solid-api/dist/main.js');
+    expect(() => validateProductionBuilds(root, ['api', 'agenthub'])).not.toThrow();
+    expect(() => validateProductionBuilds(root, ['api', 'ui'])).toThrow('solid-ui/dist/index.html');
+    touch('solid-ui/dist/index.html');
+    expect(() => validateProductionBuilds(root, ['api', 'ui'])).not.toThrow();
   });
 });

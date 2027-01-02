@@ -1057,6 +1057,11 @@ async function runSharedReleaseFlow(versionType: string, options: PublishOptions
     console.log(`Release started at: ${formatTimestamp(releaseStartedAt)}`);
     const currentBranch = validateReleaseBranch(preid, mainBranch, devBranch, force);
 
+    // A project's own gate, before anything is committed, tagged or pushed.
+    if ((readPackageJson() as { scripts?: Record<string, string> } | undefined)?.scripts?.['release:check']) {
+      exec('npm run release:check', dryRun);
+    }
+
     const fromRef = resolveFromRef(options.from, options.fromDev, preid, devBranch);
     let fromSha: string | undefined;
 

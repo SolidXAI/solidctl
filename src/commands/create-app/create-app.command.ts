@@ -6,6 +6,8 @@ import ora from 'ora';
 import fs from 'fs-extra';
 import path from 'path';
 import { execSync } from 'child_process';
+import { latestBaseline } from '../baseline/mutations';
+import { writeRecord } from '../baseline/record';
 import {
   setupQuestions,
   SetupAnswers,
@@ -120,7 +122,7 @@ export function registerCreateAppCommand(program: Command) {
   program
     .command('create-app')
     .description(
-      'Scaffold a new SolidX project with backend (NestJS) and frontend (Next.js)',
+      'Scaffold a new SolidX project with backend (NestJS) and frontend (React + Vite)',
     )
     .option('--verbose', 'Show detailed logs during installation')
     .option('--no-interactive', 'Skip all prompts and use defaults (or provided flags)')
@@ -258,6 +260,8 @@ export function registerCreateAppCommand(program: Command) {
         );
         updatePortInPackageJson(targetPath, TARGET_FOLDER_UI, answers.solidUiPort);
         updateAgentsFile(targetPath, projectName);
+        // A new project starts at the newest baseline.
+        writeRecord(targetPath, { baseline: latestBaseline, createdAt: latestBaseline, applied: [], skipped: [] });
         spinner.succeed('Step 3: Package configuration updated');
 
         // Step 4: Generate .env files

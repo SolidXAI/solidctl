@@ -13,7 +13,7 @@ This reference covers the commands registered by the current CLI, including the 
 | [Run and supervise services](#3-run-and-supervise-services) | `start:dev`, `start` |
 | [AgentHub, Ozzy and MCP](#4-agenthub-ozzy-and-mcp) | `agent start`, `install`, `info`, `logs`, `searxng` |
 | [Build and generate code](#5-build-and-generate-code) | `build`, `generate model`, `generate module`, `generate ui-module` |
-| [Dependencies](#6-dependency-upgrades) | `upgrade`, `local-upgrade` |
+| [Dependencies](#6-dependency-upgrades) | `upgrade`, `baseline`, `local-upgrade` |
 | [Database and metadata](#7-database-and-metadata) | `seed`, `migration` |
 | [Testing](#8-testing) | `test data`, `test run` |
 | [Extension modules](#9-extension-module-packages) | `module export`, `module validate` |
@@ -127,8 +127,6 @@ solidctl setup-app --skip-install --skip-build --skip-seed --no-start
 
 Existing `.env` files are preserved unless `--force-env` is requested. The setup uses `.env.example` values when available, and infers the project name and UI port from the packages. Both packages need a `solidx:dev` script. Back up custom environment settings before regenerating them.
 
-**Current compatibility detail:** `setup-app`'s automatic startup still directly enables the old standalone MCP service as well as AgentHub. Use `--no-start` followed by `solidctl start:dev` for the new AgentHub-only MCP workflow.
-
 ### Inspect the project
 
 `solidctl info` reports package versions, enabled modules and datasources as JSON.
@@ -179,26 +177,24 @@ solidctl start:dev --plain
 
 When the API is selected, AgentHub waits for its port to listen. The manager requires database and SolidX API configuration (see section 12). Runtime setup failure may be skipped when other services can still run. Missing required AgentHub configuration is a hard error.
 
-The old `--agenthub*` and `--mcp*` flags are removed from `start:dev`. See section 11 for replacements.
+The old `--agenthub*` and `--mcp*` flags are removed. See section 11 for replacements.
 
-### Standard supervisor
+### Production supervisor
 
-`solidctl start [options]` still runs API (`npm start`), UI (`npm run dev`) and the legacy standalone MCP runtime by default. It has no AgentHub selectors.
+`solidctl start [options]` runs the built API (`npm run start:prod`), serves the built UI (`npm run preview`) and starts the shared AgentHub manager. It accepts the same options as `start:dev`, with the same AgentHub startup behavior.
 
-| Option | Description |
-| --- | --- |
-| `--api` | Select API |
-| `--ui` | Select UI |
-| `--mcp` | Select the published standalone MCP runtime |
-| `--controls` | Interactive controls |
-| `--plain` | Merged logs only |
+Build first, and again after every code change. `start` does not compile, and exits with instructions if a selected build is missing. The UI stays on its `dev` script's port (default 5173), and startup fails if that port is taken. Set `ENV` in `solid-api/.env`; `start` does not change it.
 
 ```bash
+solidctl build
+solidctl build --ui-only
+solidctl start                             # API + UI + AgentHub
 solidctl start --api --ui
+solidctl start --api --agent
 solidctl start --api --plain
 ```
 
-For AgentHub-based development, use `start:dev` or start the manager separately with `agent start`. The remaining standalone MCP support in `start` uses the legacy defaults (port 9000, host 0.0.0.0).
+`start` no longer launches the standalone MCP runtime (port 9000), and `--mcp` is removed. AgentHub provides the agent MCP endpoints on the manager port.
 
 ### Interactive keyboard shortcuts
 
@@ -207,7 +203,6 @@ For AgentHub-based development, use `start:dev` or start the manager separately 
 | `a` | Restart API |
 | `u` | Restart UI |
 | `h` | Restart AgentHub |
-| `m` | Restart standalone MCP if selected (standard supervisor only) |
 | `r` | Restart all selected services |
 | `c` | Clear terminal |
 | `d` | Open API documentation in browser |
@@ -287,7 +282,7 @@ solidctl agent install --manager-url http://127.0.0.1:9002 --project demo-app
 
 Default entry name: `solidx-<project>-<agent>-agent`. With no client selector, detected supported clients are considered. Installing Ozzy removes the consuming project's legacy standalone MCP entries. Other agent installations do not trigger that migration.
 
-Only one project is active at a time. `agent install`, `agent start` and `start:dev` (once its AgentHub is ready) switch off the local SolidX entries of every other project, and switch this project's installed agents back on. Codex entries get `enabled = false`; other clients have no such switch, so their entries move to `~/.solidx/mcp-registry.json` and return when that project starts. Servers that are not SolidX, remote servers, and agents installed under a custom `--name` by an older solidctl are left alone. Starting a project never installs an agent that was not installed before. Reload or restart affected clients after installation.
+Only one project is active at a time. `agent install`, `agent start`, `start:dev` and `start` (once AgentHub is ready) switch off the local SolidX entries of every other project, and switch this project's installed agents back on. Codex entries get `enabled = false`; other clients have no such switch, so their entries move to `~/.solidx/mcp-registry.json` and return when that project starts. Servers that are not SolidX, remote servers, and agents installed under a custom `--name` by an older solidctl are left alone. Starting a project never installs an agent that was not installed before. Reload or restart affected clients after installation.
 
 ### Inspect agent health
 
@@ -427,7 +422,41 @@ solidctl upgrade --dry-run
 solidctl build
 ```
 
-The default beta channel installs the npm beta tag. `--stable` uses `npm upgrade` (subject to package ranges) and takes precedence over other channel flags. Without dry run, the command removes affected lockfiles and installed `@solidxai` directories before reinstalling. Review resulting dependency versions, lockfile changes and any skipped-package warnings.
+The default beta channel installs the npm beta tag. `--stable` uses `npm upgrade` (subject to package ranges) and takes precedence over other channel flags. Without dry run, the command first asks npm whether the new versions can be installed in every selected folder. If not, it stops with exit code 1 and changes nothing. Otherwise it removes affected lockfiles and installed `@solidxai` directories and reinstalls. A failed install also exits with code 1. Review resulting dependency versions and lockfile changes.
+
+`upgrade` only changes the SolidX packages. If npm reports a conflict, the project's own dependencies are usually behind: see `baseline`.
+
+### Bring a project up to the current boilerplate
+
+`solidctl baseline` updates projects made by an older `create-app`: their dependencies, config and boilerplate files. Each change is a numbered baseline. New ones arrive with new solidctl versions.
+
+| Command | Description |
+| --- | --- |
+| `baseline status [--details] [--json]` | Which baselines the project has and which it still needs. Changes nothing |
+| `baseline apply [--dry-run]` | Apply the missing ones and reinstall. Does not commit |
+| `baseline apply --target <n>` | Stop at baseline `n` |
+| `baseline apply --only <n,n>` | Only these, including ones skipped earlier |
+| `baseline apply --no-install` | Change the files but do not reinstall |
+| `baseline apply --allow-dirty` | Run with uncommitted changes |
+| `baseline verify` | Check the installed project, including `npm audit` |
+| `baseline skip <n,n> --reason <text>` | Record that the project does not take it, or did it by hand |
+
+```bash
+solidctl baseline status
+solidctl baseline apply --dry-run
+solidctl baseline apply
+solidctl build
+solidctl baseline verify
+git diff
+```
+
+- `apply` needs a clean git tree, so every change can be reviewed and undone.
+- It stops before changing anything if a person has to fix something first, and says what. Customised files are merged, or left alone when they conflict.
+- It deletes and recreates `node_modules` and `package-lock.json` in the folders it changes.
+- Commit `solidx-baseline.json`: it records what was applied and skipped.
+- Baseline 9 needs Node 22.22 or newer. If you run it on an older Node but the project runs on a newer one, pass that version: `--node-version 22.23.5`.
+
+To add a baseline, see [docs/BASELINE_MUTATIONS.md](docs/BASELINE_MUTATIONS.md).
 
 ### Use local SolidX repositories
 
@@ -676,7 +705,7 @@ Review the migration diff before committing.
 
 ### Retired runtime commands and development flags
 
-`solidctl mcp [args...]` and `solidctl agenthub [args...]` now print migration guidance. They do not launch the old runtime or install MCP entries. Use these replacements.
+`solidctl mcp [args...]` and `solidctl agenthub [args...]` now print migration guidance and are hidden from `solidctl --help`. They do not launch the old runtime or install MCP entries. Use these replacements.
 
 | Prior invocation | Current invocation |
 | --- | --- |
@@ -690,6 +719,7 @@ Review the migration diff before committing.
 | `--agenthub-log-level` | `--agent-log-level` |
 | `--agenthub-env` | `--agent-env` |
 | `start:dev --mcp` | `start:dev --agent` then `agent install` |
+| `start --mcp` | `start --agent` then `agent install` |
 | `start:dev --mcp-local` | `start:dev --agent-local` then `agent install` |
 | `start:dev --mcp-port`, `--mcp-host` | `--agent-port`, `--agent-host` for manager listener |
 

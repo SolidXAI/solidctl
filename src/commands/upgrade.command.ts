@@ -3,6 +3,8 @@ import { execSync } from 'child_process';
 import fs from 'fs-extra';
 import path from 'path';
 import { validateProjectRoot } from '../helper';
+import { checkInstall } from '../utils/npm-preflight';
+import { baselineHint } from './baseline/baseline.command';
 
 type UpgradeCommandStep = {
   label: string;
@@ -83,18 +85,36 @@ Examples:
         );
       }
 
-      const cleanTarget = (dir: 'solid-api' | 'solid-ui') => {
-        fs.removeSync(path.join(dir, 'package-lock.json'));
-        fs.removeSync(path.join(dir, 'node_modules', '@solidxai'));
+      const fail = (message: string): never => {
+        console.error(`\n❌ ${message}`);
+        process.exit(1);
       };
 
       if (!options.dryRun) {
-        if (doCore || doCodeBuilder) {
-          cleanTarget('solid-api');
+        // Check both folders before deleting anything in either.
+        const spec = (pkg: string) => `${pkg}@${tag}`;
+        const checks: { dir: 'solid-api' | 'solid-ui'; packages: string[] }[] = [
+          { dir: 'solid-api', packages: [...(doCore ? ['@solidxai/core'] : []), ...(doCodeBuilder ? ['@solidxai/code-builder'] : [])] },
+          { dir: 'solid-ui', packages: doUi ? ['@solidxai/core-ui'] : [] },
+        ];
+        for (const { dir, packages } of checks) {
+          if (!packages.length) continue;
+          console.log(`\n▶ Check that ${dir} can be upgraded`);
+          // --stable keeps the project's own ranges, so there is nothing to add to package.json.
+          const check = checkInstall(dir, isStable ? [] : packages.map(spec));
+          if (check.ok) continue;
+          console.error(check.output);
+          const hint = check.conflict ? baselineHint() : null;
+          fail(
+            `${dir} cannot be upgraded, so nothing was changed.` +
+            (check.conflict ? ' The project\'s own dependencies are too old or too new for these SolidX versions.' : '') +
+            (hint ? `\n   ${hint}` : ''),
+          );
         }
-
-        if (doUi) {
-          cleanTarget('solid-ui');
+        for (const { dir, packages } of checks) {
+          if (!packages.length) continue;
+          fs.removeSync(path.join(dir, 'package-lock.json'));
+          fs.removeSync(path.join(dir, 'node_modules', '@solidxai'));
         }
       }
 
@@ -110,10 +130,16 @@ Examples:
             stdio: 'inherit',
           });
         } catch {
-          console.warn(`\n⚠️  Skipped: ${label} (package or tag not found)`);
+          fail(`Failed: ${label}. The upgrade is incomplete: fix the error above and run it again.`);
         }
       }
 
+      if (options.dryRun) {
+        console.log('\nDry run: nothing was changed.');
+        return;
+      }
       console.log('\n✅ Solid upgrade completed successfully');
+      const hint = baselineHint();
+      if (hint) console.log(`\n${hint}`);
     });
 }
