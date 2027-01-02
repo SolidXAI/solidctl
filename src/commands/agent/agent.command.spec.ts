@@ -42,7 +42,7 @@ describe('agent selectors and log options', () => {
     const program = new Command();
     registerAgentCommand(program);
     const command = program.commands.find(c => c.name() === 'agent')!;
-    expect(command.commands.map(c => c.name())).toEqual(['start', 'searxng', 'install', 'info', 'logs']);
+    expect(command.commands.map(c => c.name())).toEqual(['start', 'upgrade', 'searxng', 'install', 'info', 'logs']);
     for (const sub of command.commands.filter(c => ['install', 'info', 'logs'].includes(c.name()))) expect(sub.helpInformation()).toContain('ozzy');
   });
 });

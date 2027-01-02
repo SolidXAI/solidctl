@@ -371,6 +371,14 @@ The selected port is passed both to the manager listener and worker callback env
 
 `solidctl start:dev --agent` remains available for integrated supervision alongside API/UI services; its existing namespaced flags (`--agent-port`, `--agent-host`, `--agent-local`, `--agent-log-level`, `--agent-env`) remain supported. The old `solidctl agenthub` command prints migration guidance only.
 
+### Upgrading the AgentHub runtime
+
+`solidctl agent upgrade` installs the latest AgentHub runtime in `~/.solidx/agenthub-venv`, creating it if it is missing. It never prompts, so it is safe in deploy scripts, and exits 1 if the upgrade fails. A beta solidctl installs the latest beta; a stable one installs the latest stable release. The runtime is shared by all projects on the machine. Restart AgentHub afterwards. Checkouts used with `--local` are not changed. `solidctl upgrade` does not upgrade the runtime: it only covers a project's npm packages.
+
+```bash
+solidctl agent upgrade
+```
+
 ### Agent installation, status and logs
 
 All three commands default to `ozzy`. Use exactly one of `--agent-id <id>` or `--agent-name <name>` to select another agent.

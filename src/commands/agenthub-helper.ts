@@ -153,7 +153,7 @@ export async function checkAgentHubUpdate(options: { isLocal: boolean }): Promis
   }
   const manual = `${venvPaths(MANAGED_VENV).python} -m pip install ${track === 'beta' ? '--pre ' : ''}--upgrade ${RUNTIME_PACKAGE}`;
   if (!upgrade) {
-    console.log(chalk.dim(`  You can upgrade later with: ${manual}\n`));
+    console.log(chalk.dim(`  You can upgrade later with: solidctl agent upgrade\n`));
     return;
   }
   console.log(chalk.cyan(`\n▶ Upgrading ${RUNTIME_PACKAGE}...\n`));
@@ -165,6 +165,34 @@ export async function checkAgentHubUpdate(options: { isLocal: boolean }): Promis
   }
   console.log(chalk.green(`\n✔ Upgraded to ${latestRaw}. Please re-run your command.\n`));
   throw new AgentCommandExit(0, `Upgraded to ${latestRaw}. Please re-run your command.`);
+}
+
+/** Upgrade the shared runtime without asking, creating its environment when missing. Throws when it fails. */
+export async function upgradeAgentHub(): Promise<void> {
+  const track = getSolidctlAgentTrack();
+  const managed = venvPaths(MANAGED_VENV).command;
+  const before = fs.existsSync(managed) ? getAgentHubVersion(managed) : 'not installed';
+  const latest = await getLatestRuntimeRelease(track);
+  const isCurrent = (version: string) => {
+    const parsed = toSemver(version);
+    return Boolean(latest && semver.valid(parsed) && semver.gte(parsed, latest));
+  };
+  if (isCurrent(before)) {
+    console.log(chalk.green(`✔ ${RUNTIME_PACKAGE} ${before} is already up to date (${track}).`));
+    return;
+  }
+
+  const after = getAgentHubVersion(ensureAgentHubInstalled({ upgrade: true }));
+  if (latest && !isCurrent(after)) {
+    const latestRaw = latest.replace(/-(a|b|rc)(\d+)$/, '$1$2');
+    throw new Error(`${RUNTIME_PACKAGE} is ${after}, but ${latestRaw} is published. Try again in a few minutes; if it stays behind, check that this machine's Python supports the new version.`);
+  }
+  if (after === before) {
+    console.log(chalk.green(`✔ ${RUNTIME_PACKAGE} is still ${after}.`));
+    return;
+  }
+  console.log(chalk.green(`✔ ${RUNTIME_PACKAGE}: ${before} → ${after}`));
+  console.log('Restart AgentHub if it is running: it keeps using the old version until then.');
 }
 
 export function ensureAgentHubInstalled(options: { local?: boolean; upgrade?: boolean }): string {
@@ -209,7 +237,9 @@ export function ensureAgentHubInstalled(options: { local?: boolean; upgrade?: bo
 
   let installed = false;
   if (uv) {
-    installed = spawnSync(uv, ['pip', ...installArgs, '--python', python], { stdio: 'inherit' }).status === 0;
+    // uv caches the package index for a few minutes, which would hide a release that was just published.
+    const refresh = options.upgrade && !sourceDir ? ['--refresh-package', RUNTIME_PACKAGE] : [];
+    installed = spawnSync(uv, ['pip', ...installArgs, ...refresh, '--python', python], { stdio: 'inherit' }).status === 0;
     if (!installed) console.warn('uv install failed; falling back to python -m pip.');
   }
   if (!installed) {

@@ -11,7 +11,7 @@ This reference covers the commands registered by the current CLI, including the 
 | [CLI basics](#1-cli-basics) | `--help`, `--version`, `help` |
 | [Project setup](#2-project-setup) | `create-app`, `setup-app`, `info` |
 | [Run and supervise services](#3-run-and-supervise-services) | `start:dev`, `start` |
-| [AgentHub, Ozzy and MCP](#4-agenthub-ozzy-and-mcp) | `agent start`, `install`, `info`, `logs`, `searxng` |
+| [AgentHub, Ozzy and MCP](#4-agenthub-ozzy-and-mcp) | `agent start`, `upgrade`, `install`, `info`, `logs`, `searxng` |
 | [Build and generate code](#5-build-and-generate-code) | `build`, `generate model`, `generate module`, `generate ui-module` |
 | [Dependencies](#6-dependency-upgrades) | `upgrade`, `baseline`, `local-upgrade` |
 | [Database and metadata](#7-database-and-metadata) | `seed`, `migration` |
@@ -242,6 +242,14 @@ solidctl agent start --host 127.0.0.1 --plain
 ```
 
 The manager starts for all configured agents. There are no agent selectors on this command. Its own interactive keys are `q` quit, `c` clear and `r` restart. Use one manager startup method per project/port.
+
+### Upgrade the runtime
+
+`solidctl agent upgrade` installs the latest AgentHub runtime in `~/.solidx/agenthub-venv`, creating it if it is missing. It never prompts, so it is safe in deploy scripts, and exits 1 if the upgrade fails. A beta solidctl installs the latest beta; a stable one installs the latest stable release. The runtime is shared by all projects on the machine. Restart AgentHub afterwards. Checkouts used with `--local` are not changed. `solidctl upgrade` does not upgrade the runtime: it only covers a project's npm packages.
+
+```bash
+solidctl agent upgrade
+```
 
 ### Select an agent and connection
 

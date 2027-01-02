@@ -10,6 +10,7 @@ import {
   checkAgentHubUpdate,
   ensureAgentHubDatabaseDriver,
   ensureAgentHubInstalled,
+  upgradeAgentHub,
 } from './agenthub-helper';
 
 jest.mock('child_process', () => ({ spawnSync: jest.fn() }));
@@ -92,7 +93,7 @@ describe('AgentHub runtime installation', () => {
     expect(ensureVenv).toHaveBeenCalledWith(path.join(managed, binDir, pythonName), 'uv', managed);
     expect(mockSpawn).toHaveBeenCalledWith('uv', [
       'pip', 'install', '--upgrade', ...(track === 'beta' ? ['--pre'] : []),
-      'solidx-agenthub-runtime', '--python', path.join(managed, binDir, pythonName),
+      'solidx-agenthub-runtime', '--refresh-package', 'solidx-agenthub-runtime', '--python', path.join(managed, binDir, pythonName),
     ], { stdio: 'inherit' });
   });
 
@@ -121,6 +122,66 @@ describe('AgentHub runtime installation', () => {
     expect(ensureVenv).not.toHaveBeenCalled();
   });
 
+  describe('solidctl agent upgrade', () => {
+    let version: string;
+    const publish = (...versions: string[]) => jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true, json: async () => ({ releases: Object.fromEntries(versions.map((v) => [v, []])) }),
+    } as any);
+    const installs = (status: number, next = version) => mockSpawn.mockImplementation((_cmd, args) => {
+      if ((args as string[]).includes('install')) {
+        if (status === 0) version = next;
+        return { status } as any;
+      }
+      return { status: 0, stdout: Buffer.from(version) } as any;
+    });
+    const installCalls = () => mockSpawn.mock.calls.filter(([, args]) => (args as string[]).includes('install'));
+    beforeEach(() => {
+      version = '0.1.0b1';
+      mockExists.mockReturnValue(true);
+    });
+
+    it('upgrades without asking and reports both versions', async () => {
+      publish('0.1.0b1', '0.1.0b2');
+      installs(0, '0.1.0b2');
+      await upgradeAgentHub();
+      expect(inquirer.prompt).not.toHaveBeenCalled();
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('0.1.0b1 → 0.1.0b2'));
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Restart AgentHub'));
+    });
+
+    it('does nothing when the latest version is installed', async () => {
+      publish('0.1.0b1');
+      installs(0);
+      await upgradeAgentHub();
+      expect(installCalls()).toHaveLength(0);
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('already up to date'));
+    });
+
+    it('installs the runtime when it is missing', async () => {
+      publish('0.1.0b2');
+      installs(0, '0.1.0b2');
+      mockExists.mockImplementation(() => installCalls().length > 0);
+      await upgradeAgentHub();
+      expect(ensureVenv).toHaveBeenCalledWith('/usr/bin/python3', 'uv', managed);
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('not installed → 0.1.0b2'));
+    });
+
+    it('still upgrades when the published versions cannot be listed', async () => {
+      jest.spyOn(global, 'fetch').mockRejectedValue(new Error('network unavailable'));
+      installs(0, '0.1.0b2');
+      await upgradeAgentHub();
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('0.1.0b1 → 0.1.0b2'));
+    });
+
+    it('fails when the install fails or leaves an older version behind', async () => {
+      publish('0.1.0b1', '0.1.0b2');
+      installs(1);
+      await expect(upgradeAgentHub()).rejects.toThrow('Failed to install');
+      installs(0, '0.1.0b1');
+      await expect(upgradeAgentHub()).rejects.toThrow('0.1.0b2 is published');
+    });
+  });
+
   describe('automatic upgrades match agent startup', () => {
     beforeEach(() => {
       mockExists.mockReturnValue(true);
@@ -145,7 +206,7 @@ describe('AgentHub runtime installation', () => {
       expect(inquirer.prompt).not.toHaveBeenCalled();
       expect(mockSpawn).toHaveBeenCalledTimes(1);
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining('0.1.0b2'));
-      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('--pre --upgrade solidx-agenthub-runtime'));
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('solidctl agent upgrade'));
     });
 
     it('prompts with default no and keeps the installed runtime when declined', async () => {
@@ -161,7 +222,7 @@ describe('AgentHub runtime installation', () => {
       jest.mocked(inquirer.prompt).mockResolvedValue({ upgrade: true } as any);
       await expect(checkAgentHubUpdate({ isLocal: false })).rejects.toBeInstanceOf(AgentCommandExit);
       expect(mockSpawn).toHaveBeenCalledWith('uv', [
-        'pip', 'install', '--upgrade', '--pre', 'solidx-agenthub-runtime', '--python', path.join(managed, binDir, pythonName),
+        'pip', 'install', '--upgrade', '--pre', 'solidx-agenthub-runtime', '--refresh-package', 'solidx-agenthub-runtime', '--python', path.join(managed, binDir, pythonName),
       ], { stdio: 'inherit' });
     });
 

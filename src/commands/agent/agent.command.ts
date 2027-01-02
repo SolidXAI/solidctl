@@ -6,6 +6,7 @@ import { activateMcpRegistration } from '../mcp/activation/activation';
 import { clientsNeedingReload, formatActivationReport } from '../mcp/activation/report';
 import { registerAgentStartCommand, registerAgentSearxngCommands } from './agent-start.command';
 import { parseAgentsList } from '../mcp/installers/types';
+import { upgradeAgentHub } from '../agenthub-helper';
 
 export function formatAgentInfo(info: AgentInfo, managerUrl: string): string[] {
   const lines: string[] = [];
@@ -150,8 +151,22 @@ export async function executeAgentCommand(action: 'install' | 'info' | 'logs', o
 }
 
 export function registerAgentCommand(program: Command) {
-  const agent = program.command('agent').description('Start the shared AgentHub manager, install agents in MCP clients, inspect agents, and manage SearXNG');
+  const agent = program.command('agent').description('Start and upgrade the shared AgentHub manager, install agents in MCP clients, inspect agents, and manage SearXNG');
   registerAgentStartCommand(agent);
+  agent.command('upgrade')
+    .description('Upgrade the shared AgentHub runtime to the latest release (never prompts)')
+    .addHelpText('after', `
+Installs the latest beta when solidctl itself is a beta, otherwise the latest stable release.
+The runtime is shared by all projects on this machine and is installed if it is missing.
+Restart AgentHub afterwards. Checkouts used with --local are not changed.`)
+    .action(async () => {
+      try {
+        await upgradeAgentHub();
+      } catch (err) {
+        console.error(chalk.red(`Agent upgrade failed: ${err instanceof Error ? err.message : String(err)}`));
+        process.exitCode = 1;
+      }
+    });
   registerAgentSearxngCommands(agent);
   for (const action of ['install', 'info', 'logs'] as const) {
     const command = agent.command(action)
