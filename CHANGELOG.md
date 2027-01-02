@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.53-beta.20] - 2027-01-02
+
+### Added
+
+- add agent upgrade command to upgrade the AgentHub runtime
+
 ## [0.1.53-beta.19] - 2027-01-02
 
 ### Added
